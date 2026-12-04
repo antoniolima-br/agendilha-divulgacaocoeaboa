@@ -52,13 +52,11 @@ export default function MeusAnuncios() {
             {anuncios.map((ad) => (
               <div key={ad.id} className="space-y-2">
                 <AdCard ad={ad} showStatus />
-                {ad.status === "recusado" && ad.rejection_reason && (
-                  <p className="text-xs text-destructive px-3">
-                    Motivo: {ad.rejection_reason}
-                  </p>
+                {ad.status === "recusado" && (
+                  <p className="px-3 text-xs text-destructive">O anúncio foi recusado. Você pode editar e reenviar.</p>
                 )}
-                {ad.status === "ajustes" && ad.adjustment_request && (
-                  <p className="px-3 text-xs text-muted-foreground">Ajustes solicitados: {ad.adjustment_request}</p>
+                {ad.status === "ajustes" && (
+                  <p className="px-3 text-xs text-muted-foreground">O anúncio precisa de ajustes antes de uma nova análise.</p>
                 )}
                 {(["pendente", "ajustes", "recusado"] as const).some((status) => status === ad.status) && (
                   <Button asChild variant="outline" size="sm" className="font-semibold">

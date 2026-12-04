@@ -34,6 +34,7 @@ type AdDatabase = Omit<Database, "public"> & {
     };
     Functions: PublicSchema["Functions"] & {
       can_moderate_ads: { Args: Record<never, never>; Returns: boolean };
+      list_ads_for_moderation: { Args: Record<never, never>; Returns: ModerationAd[] };
       resubmit_my_ad: {
         Args: { p_ad: string; p_patch: Partial<AdInput>; p_free: boolean; p_submit: boolean };
         Returns: unknown;
@@ -59,8 +60,6 @@ export interface Ad {
   neighborhood: string | null;
   photos: string[];
   status: AdStatus;
-  rejection_reason: string | null;
-  adjustment_request?: string | null;
   is_highlight: boolean;
   highlight_plan_id: string | null;
   highlight_until: string | null;
@@ -70,8 +69,14 @@ export interface Ad {
   created_at: string;
 }
 
+export interface ModerationAd extends Ad {
+  curation_note: string | null;
+  rejection_reason: string | null;
+  adjustment_request: string | null;
+}
+
 export const AD_CATEGORIES = ["Produtos", "Serviços", "Espaço para eventos", "Equipamentos", "Alimentos e bebidas", "Artesanato", "Vagas e freelas", "Outros"] as const;
-const AD_COLUMNS = "id, user_id, title, description, category, price_cents, contact_whatsapp, city, neighborhood, photos, status, rejection_reason, adjustment_request, is_highlight, highlight_plan_id, highlight_until, event_date, ad_type, views_count, created_at";
+const AD_COLUMNS = "id, user_id, title, description, category, price_cents, contact_whatsapp, city, neighborhood, photos, status, is_highlight, highlight_plan_id, highlight_until, event_date, ad_type, views_count, created_at";
 export const ADS_KEY = ["ads"] as const;
 
 export function usePublishedAds() {
@@ -132,9 +137,9 @@ export function useAllAds(enabled: boolean) {
     queryKey: [...ADS_KEY, "todos", user?.id],
     enabled: enabled && !!user?.id,
     queryFn: async () => {
-      const { data, error } = await db.from("ads").select(AD_COLUMNS).order("created_at", { ascending: false });
+      const { data, error } = await db.rpc("list_ads_for_moderation");
       if (error) throw error;
-      return normalize(data);
+      return (data ?? []).map((ad) => ({ ...ad, photos: ad.photos ?? [], ad_type: ad.ad_type ?? "gratuito" }));
     },
   });
 }

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { AdCard } from "@/components/anuncios/AdCard";
-import { useAllAds, useAdModerationAccess, useAdModerationHistory, useModerateAd, type Ad, type AdModerationAction } from "@/data/useAds";
+import { useAllAds, useAdModerationAccess, useAdModerationHistory, useModerateAd, type ModerationAd, type AdModerationAction } from "@/data/useAds";
 import { useAdPlans, formatPriceBRL } from "@/data/useAdPlans";
 import { handleError } from "@/lib/error-handler";
 import { ROUTES } from "@/routes/config";
@@ -47,7 +47,7 @@ export default function AdminAds() {
   );
 }
 
-function ModerationCard({ ad }: { ad: Ad }) {
+function ModerationCard({ ad }: { ad: ModerationAd }) {
   const moderate = useModerateAd();
   const { data: plans = [] } = useAdPlans(true);
   const [planId, setPlanId] = useState("");
@@ -72,10 +72,11 @@ function ModerationCard({ ad }: { ad: Ad }) {
       <AdCard ad={ad} />
       <p className="text-sm font-semibold">{statuses[ad.status]}</p>
       <p className="whitespace-pre-wrap text-sm text-muted-foreground">{ad.description}</p>
-      {ad.rejection_reason && <p className="text-sm">Motivo da recusa: {ad.rejection_reason}</p>}
-      {ad.adjustment_request && <p className="text-sm">Ajustes solicitados: {ad.adjustment_request}</p>}
-      <label className="block space-y-1 text-sm font-medium">Nota da ação
-        <Textarea maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Escreva o motivo da recusa, os ajustes solicitados ou a observação interna." />
+      {ad.curation_note && <p className="whitespace-pre-wrap text-sm">Nota de curadoria (interna): {ad.curation_note}</p>}
+      {ad.rejection_reason && ad.rejection_reason !== ad.curation_note && <p className="text-sm">Motivo da recusa: {ad.rejection_reason}</p>}
+      {ad.adjustment_request && ad.adjustment_request !== ad.curation_note && <p className="text-sm">Ajustes solicitados: {ad.adjustment_request}</p>}
+      <label className="block space-y-1 text-sm font-medium">Nota interna da ação
+        <Textarea maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Registre aqui uma nota interna sobre sua decisão." />
       </label>
       <div className="flex flex-wrap gap-2">
         {([...(ad.status === "pendente" ? ["aprovar"] : ad.status === "aprovado" ? ["publicar"] : []), "recusar", "pedir_ajustes", "observar"] as AdModerationAction[]).map((action) => (
