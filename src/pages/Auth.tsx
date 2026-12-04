@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
@@ -19,6 +19,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { RegistrationFlow } from "@/components/auth/RegistrationFlow";
+import GoogleLogin from "@/components/auth/GoogleLogin";
 import { maskBrPhone, validateWhatsappForAccount } from "@/lib/phone";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -36,7 +37,8 @@ export default function Auth() {
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const { signIn, signUp } = useAuth();
+  const [googleRedirect, setGoogleRedirect] = useState<string | null>(null);
+  const { signIn } = useAuth();
 
   if (loading) {
     return (
@@ -46,7 +48,7 @@ export default function Auth() {
     );
   }
 
-  if (user) return <Navigate to={redirect} replace />;
+  if (user) return <Navigate to={googleRedirect ?? redirect} replace />;
 
   function handlePhoneChange(e: React.ChangeEvent<HTMLInputElement>) {
     setPhone(maskBrPhone(e.target.value));
@@ -173,6 +175,10 @@ export default function Auth() {
           </form>
         ) : (
           <RegistrationFlow onComplete={() => setMode("login")} />
+        )}
+
+        {mode === "login" && (
+          <GoogleLogin redirect={googleRedirect ?? redirect} onRedirect={setGoogleRedirect} disabled={submitting} />
         )}
 
         <p className="text-center text-sm text-muted-foreground">

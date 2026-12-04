@@ -39,57 +39,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [mustChangePassword, setMustChangePassword] = useState(false);
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (event === "TOKEN_REFRESHED") {
-        // Session token refreshed
-      }
-      if (event === "SIGNED_OUT" || (!session && event === "TOKEN_REFRESHED")) {
-        setSession(null);
-        setUser(null);
-        setIsAdmin(false);
-        setMustChangePassword(false);
+    let disposed = false;
+    let authEventVersion = 0;
+    let googleTimer: ReturnType<typeof setTimeout> | undefined;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      const version = ++authEventVersion;
+      clearTimeout(googleTimer);
+      const isCurrent = () => !disposed && version === authEventVersion;
+
+      async function applySession() {
+        if (!isCurrent()) return;
+        if (event === "SIGNED_OUT" || !session?.user) {
+          setIsAdmin(false);
+          setMustChangePassword(false);
+        } else {
+          await Promise.all([
+            checkAdmin(session.user.id, isCurrent),
+            checkMustChangePassword(session.user.id, isCurrent),
+          ]);
+        }
+        if (!isCurrent()) return;
+        setSession(session);
+        setUser(session?.user ?? null);
         setLoading(false);
+      }
+
+      // Release the auth lock before the account queries after Google setSession.
+      const authMetadata = session?.user.app_metadata;
+      if (session?.user.identities?.some((identity) => identity.provider === "google") ||
+          authMetadata?.provider === "google" ||
+          (Array.isArray(authMetadata?.providers) && authMetadata.providers.includes("google"))) {
+        googleTimer = setTimeout(() => void applySession(), 0);
         return;
       }
-      
-      if (session?.user) {
-        await Promise.all([
-          checkAdmin(session.user.id),
-          checkMustChangePassword(session.user.id)
-        ]);
-      } else {
-        setIsAdmin(false);
-        setMustChangePassword(false);
-      }
-
-      setSession(session);
-      setUser(session?.user ?? null);
-      setLoading(false);
+      return applySession();
     });
-
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (session?.user) {
-        await Promise.all([
-          checkAdmin(session.user.id),
-          checkMustChangePassword(session.user.id)
-        ]);
-      }
-      setSession(session);
-      setUser(session?.user ?? null);
-      setLoading(false);
-    });
-
-    // Periodic session check removed in favor of onAuthStateChange and autoRefreshToken
-    // This reduces redundant network requests and improves performance
-
 
     return () => {
+      disposed = true;
+      clearTimeout(googleTimer);
       subscription.unsubscribe();
-      // Interval removed
     };
   }, []);
 
-  async function checkAdmin(userId: string) {
+  async function checkAdmin(userId: string, isCurrent = () => true) {
     const { data: roles, error } = await supabase
       .from('user_roles')
       .select('role')
@@ -102,10 +95,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     }
 
-    setIsAdmin(!!roles?.some(({ role }) => role === 'admin' || role === 'master'));
+    if (isCurrent()) setIsAdmin(!!roles?.some(({ role }) => role === 'admin' || role === 'master'));
   }
 
-  async function checkMustChangePassword(userId: string) {
+  async function checkMustChangePassword(userId: string, isCurrent = () => true) {
     const { data, error } = await supabase
       .from("profiles")
       .select("must_change_password")
@@ -118,7 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         context: "AuthContext:checkMustChangePassword" 
       });
     }
-    setMustChangePassword(!!data?.must_change_password);
+    if (isCurrent()) setMustChangePassword(!!data?.must_change_password);
   }
 
   async function refreshMustChangePassword() {

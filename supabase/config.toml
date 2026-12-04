@@ -17,3 +17,7 @@ verify_jwt = false
 
 [functions.cadastro-publico]
 verify_jwt = false
+
+# Google authenticates the caller before an app session exists.
+[functions.google-login]
+verify_jwt = false
