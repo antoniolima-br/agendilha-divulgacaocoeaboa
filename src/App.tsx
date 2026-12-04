@@ -238,9 +238,10 @@ export const AppRoutes = () => (
           <Route path={ROUTES.ADMIN_REPORTS} element={<AdminReports />} />
           <Route path={ROUTES.ADMIN_ESTABELECIMENTOS} element={<AdminEstabelecimentos />} />
           <Route path={ROUTES.ADMIN_ATRATIVOS} element={<AdminAtrativos />} />
-          <Route path={ROUTES.ADMIN_ANUNCIOS} element={<AdminAds />} />
           <Route path={ROUTES.ADMIN_PLANOS_ANUNCIO} element={<AdminAdPlans />} />
         </Route>
+
+        <Route path={ROUTES.ADMIN_ANUNCIOS} element={<ProtectedRoute><AppShell showSidebar={true} maxWidth="xl"><AdminAds /></AppShell></ProtectedRoute>} />
 
         {/* Promotor area — guarded by user_type=divulgador (admins/masters incluídos) */}
         <Route element={<PromotorRoute><AppShell maxWidth="lg"><Outlet /></AppShell></PromotorRoute>}>

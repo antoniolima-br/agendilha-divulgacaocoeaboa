@@ -57,7 +57,10 @@ export default function MeusAnuncios() {
                     Motivo: {ad.rejection_reason}
                   </p>
                 )}
-                {ad.status !== "publicado" && (
+                {ad.status === "ajustes" && ad.adjustment_request && (
+                  <p className="px-3 text-xs text-muted-foreground">Ajustes solicitados: {ad.adjustment_request}</p>
+                )}
+                {(["pendente", "ajustes", "recusado"] as const).some((status) => status === ad.status) && (
                   <Button asChild variant="outline" size="sm" className="font-semibold">
                     <Link to={`/anuncios/${ad.id}/editar`}>Editar e reenviar</Link>
                   </Button>

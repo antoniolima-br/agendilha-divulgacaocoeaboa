@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { ImagePlus, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { handleError } from "@/lib/error-handler";
-import { AD_PHOTOS_MAX, removeAdPhoto, uploadAdPhoto } from "@/lib/adPhotos";
+import { AD_PHOTOS_MAX, uploadAdPhoto } from "@/lib/adPhotos";
 import { useAdPhotoUrls } from "@/data/useAdPhotoUrls";
 
 interface Props {
@@ -43,13 +43,9 @@ export function AdPhotoUploader({ userId, paths, onChange }: Props) {
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  async function remover(path: string) {
+  function remover(path: string) {
+    // Desvincula no formulário sem apagar um arquivo que pode estar em uso em outro anúncio.
     onChange(paths.filter((p) => p !== path));
-    try {
-      await removeAdPhoto(path);
-    } catch {
-      // A foto já saiu do anúncio; falha ao apagar o arquivo não bloqueia nada.
-    }
   }
 
   return (

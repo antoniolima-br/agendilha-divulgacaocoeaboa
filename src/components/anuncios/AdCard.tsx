@@ -7,6 +7,8 @@ import type { Ad } from "@/data/useAds";
 
 const STATUS_LABEL: Record<Ad["status"], string> = {
   pendente: "Em análise",
+  ajustes: "Ajustes solicitados",
+  aprovado: "Aprovado, aguardando publicação",
   publicado: "Publicado",
   recusado: "Recusado",
 };

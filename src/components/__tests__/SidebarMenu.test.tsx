@@ -1,10 +1,13 @@
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SidebarMenu } from "../SidebarMenu";
 import { BrowserRouter } from "react-router-dom";
 import * as useAppPermissionsModule from "@/hooks/useAppPermissions";
 import * as routeConfig from "@/routes/config";
+import { useAdModerationAccess } from "@/data/useAds";
+
+vi.mock("@/data/useAds", () => ({ useAdModerationAccess: vi.fn() }));
 
 // Mock hooks
 vi.mock('@/data/useDivulgadorStatus', () => ({
@@ -30,17 +33,9 @@ vi.mock("@/contexts/SubmissionContext", () => ({
 }));
 
 // Mock routeExists 
-vi.mock("@/routes/config", () => ({
+vi.mock("@/routes/config", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/routes/config")>(),
   routeExists: vi.fn(),
-  ROUTES: {
-    LANDING: "/",
-    AGENDA: "/agenda",
-    ARTISTAS: "/artistas",
-    AUTH: "/auth",
-    PERFIL: "/perfil",
-    ADMIN_EVENTS: "/admin/events",
-    MASTER_DASHBOARD: "/master/dashboard",
-  }
 }));
 
 const renderSidebar = () => {
@@ -60,6 +55,7 @@ describe("SidebarMenu", () => {
   beforeEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.mocked(useAdModerationAccess).mockReturnValue({ data: false, isPending: false });
   });
 
   it("renders correctly for a regular user", () => {
@@ -116,6 +112,21 @@ describe("SidebarMenu", () => {
     
     renderSidebar();
     expect(screen.getByText("Admin Master")).toBeDefined();
+  });
+
+  it.each([
+    { isAdmin: true, allowed: false },
+    { isAdmin: false, allowed: true },
+  ])("uses server authorization for ads management: %o", ({ isAdmin, allowed }) => {
+    vi.mocked(routeConfig.routeExists).mockReturnValue(true);
+    vi.mocked(useAppPermissionsModule.useAppPermissions).mockReturnValue({
+      isMaster: false, isAdmin, isPromoter: false,
+    } as ReturnType<typeof useAppPermissionsModule.useAppPermissions>);
+    vi.mocked(useAdModerationAccess).mockReturnValue({ data: allowed, isPending: false });
+    renderSidebar();
+    // The management link is a child of this expandable group.
+    fireEvent.click(screen.getByRole("button", { name: /Anúncios e Destaques/i }));
+    expect(!!screen.queryByText("Anúncios (Gestão)")).toBe(allowed);
   });
 
   it("hides items whose routes do not exist", () => {

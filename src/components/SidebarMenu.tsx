@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import logoCoeABoa from "@/assets/coeaboa-logo.webp";
 import { sidebarConfig, SidebarItem, Role } from "./layout/sidebarItems";
 import { routeExists } from "@/routes/config";
+import { useAdModerationAccess } from "@/data/useAds";
 
 interface Props {
   onClose?: () => void;
@@ -56,8 +57,10 @@ export function SidebarMenu({ onClose }: Props) {
     master: "Admin Master"
   };
 
+  const { data: canModerateAds } = useAdModerationAccess();
   const filterItemsByRoleAndRoute = (items: SidebarItem[]) => {
     return items.filter(item => {
+      if (item.id === "anuncios_admin") return canModerateAds && routeExists(item.path);
       const hasRole = item.roles.includes(currentRole);
       if (!hasRole) return false;
       return routeExists(item.path);

@@ -1,13 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { getAdPhotoUrls } from "@/lib/adPhotos";
+import { useAuth } from "@/contexts/AuthContext";
+import { getAdPhotoUrls, AD_PHOTO_URL_TTL_SECONDS } from "@/lib/adPhotos";
 
-/** Links de exibição das fotos de anúncio, em cache por 6 dias. */
+/** Renova os links antes do vencimento e não os reutiliza entre contas. */
 export function useAdPhotoUrls(paths: string[]) {
+  const { user, loading } = useAuth();
   const chave = [...paths].sort().join("|");
+  const refreshMs = (AD_PHOTO_URL_TTL_SECONDS - 60) * 1000;
   return useQuery({
-    queryKey: ["ad-photo-urls", chave],
-    enabled: paths.length > 0,
-    staleTime: 6 * 24 * 60 * 60 * 1000,
+    queryKey: ["ad-photo-urls", user?.id, chave],
+    enabled: !loading && paths.length > 0,
+    staleTime: refreshMs,
+    gcTime: refreshMs,
+    refetchInterval: refreshMs,
     queryFn: () => getAdPhotoUrls(paths),
   });
 }

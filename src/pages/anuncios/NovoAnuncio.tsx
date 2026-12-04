@@ -118,13 +118,12 @@ export default function NovoAnuncio() {
       neighborhood: neighborhood.trim() || null,
       event_date,
       photos,
-      is_highlight: comDestaque,
       ad_type: (comDestaque ? "destaque" : "gratuito") as "gratuito" | "destaque",
     };
 
     try {
-      if (editando && id) {
-        await atualizar.mutateAsync({ id, input });
+      if (editando && id && existente) {
+        await atualizar.mutateAsync({ id, input, resubmit: existente.status === "ajustes" || existente.status === "recusado" });
         toast.success("Anúncio atualizado. Voltou para análise da equipe.");
         navigate(ROUTES.MEUS_ANUNCIOS);
         return;
@@ -147,7 +146,7 @@ export default function NovoAnuncio() {
   }
   if (!user) return <Navigate to={ROUTES.AUTH} replace />;
   if (!podeAnunciar) return <Navigate to={ROUTES.ANUNCIOS} replace />;
-  if (editando && existente && existente.user_id !== user.id && !isAdmin) {
+  if (editando && (!existente || existente.user_id !== user.id || existente.status === "aprovado" || existente.status === "publicado")) {
     return <Navigate to={ROUTES.MEUS_ANUNCIOS} replace />;
   }
 

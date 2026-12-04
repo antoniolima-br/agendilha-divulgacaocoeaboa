@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 export const AD_PHOTOS_BUCKET = "ad-photos";
 export const AD_PHOTOS_MAX = 5;
 const MAX_BYTES = 10 * 1024 * 1024;
+export const AD_PHOTO_URL_TTL_SECONDS = 5 * 60;
 
 /**
  * Envia uma foto do anúncio e devolve o caminho salvo.
@@ -21,24 +22,18 @@ export async function uploadAdPhoto(file: File, userId: string): Promise<string>
 
   const { error } = await supabase.storage
     .from(AD_PHOTOS_BUCKET)
-    .upload(path, file, { cacheControl: "3600", upsert: false });
+    .upload(path, file, { cacheControl: String(AD_PHOTO_URL_TTL_SECONDS), upsert: false });
   if (error) throw error;
 
   return path;
 }
 
-/** Apaga uma foto do anúncio. */
-export async function removeAdPhoto(path: string): Promise<void> {
-  const { error } = await supabase.storage.from(AD_PHOTOS_BUCKET).remove([path]);
-  if (error) throw error;
-}
-
-/** Gera links temporários (7 dias) para exibir as fotos. */
+/** Links são curtos porque uma decisão posterior pode tirar a foto da vitrine. */
 export async function getAdPhotoUrls(paths: string[]): Promise<Record<string, string>> {
   if (paths.length === 0) return {};
   const { data, error } = await supabase.storage
     .from(AD_PHOTOS_BUCKET)
-    .createSignedUrls(paths, 60 * 60 * 24 * 7);
+    .createSignedUrls(paths, AD_PHOTO_URL_TTL_SECONDS);
   if (error) throw error;
 
   const map: Record<string, string> = {};
