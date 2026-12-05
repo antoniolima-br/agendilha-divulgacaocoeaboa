@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { Clock3, Gift, RefreshCw, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
-import { creditDate, creditMoney, useCreditAccount, useRequestCredit, useFinanceCreditAccess, useFinanceCreditOrders, useSettleCreditOrder, type CreditEntry, type FinanceCreditOrder } from "@/data/useCreditAccount";
+import { creditDate, creditMoney, creditPackageDescription, useCreditAccount, useCreditPackages, useRequestCredit, useFinanceCreditAccess, useFinanceCreditOrders, useSettleCreditOrder, type CreditEntry, type FinanceCreditOrder } from "@/data/useCreditAccount";
 import { settingOr, SETTING_KEYS, useAppSettings } from "@/data/useAppSettings";
 import { buildWhatsappUrl } from "@/lib/whatsapp";
 
@@ -57,6 +57,7 @@ function Account({ userId }: { userId: string }) {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const account = useCreditAccount(userId, page);
+  const packages = useCreditPackages(userId);
   const request = useRequestCredit(userId);
   const settings = useAppSettings();
   const supportUrl = buildWhatsappUrl(settingOr(settings.data, SETTING_KEYS.teamWhatsapp), "Olá! Preciso de ajuda com uma compra de Créditos no Coé a Boa.");
@@ -69,7 +70,7 @@ function Account({ userId }: { userId: string }) {
     target?.scrollIntoView({ block: "start" });
   }, [hash, loaded]);
   const expiry = data?.bonus_lots.filter(lot => lot.expires_at && lot.remaining_cents > 0);
-  const requestedPackage = data?.packages.find(pkg => pkg.id === selected);
+  const requestedPackage = packages.data?.find(pkg => pkg.id === selected);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-7 sm:px-6">
@@ -99,7 +100,9 @@ function Account({ userId }: { userId: string }) {
           <p className="text-sm text-muted-foreground">Criar um pedido não cobra nenhum valor. O pagamento é feito fora do site e só entra no saldo depois da baixa pelo Financeiro. A compra dá direito a 10% de Bônus, válidos por 30 dias a partir da conciliação.</p>
           <p className="text-sm text-muted-foreground">Use o WhatsApp apenas para tirar dúvidas. Mensagens não confirmam o pagamento.</p>
           {supportUrl && <a className="inline-flex text-sm font-medium text-primary underline" href={supportUrl} target="_blank" rel="noreferrer">Falar com o suporte no WhatsApp</a>}
-          {data.packages.length ? <ul className="divide-y">{data.packages.map(pkg => <li className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm" key={pkg.id}><span><strong>{pkg.name}</strong> · {creditMoney(pkg.price_cents)}</span><Button type="button" size="sm" variant="outline" disabled={request.isPending} onClick={() => { request.reset(); setSelected(pkg.id); }}>Selecionar pacote</Button></li>)}</ul> : <p className="text-sm text-muted-foreground">Nenhum pacote disponível no momento.</p>}
+          {packages.isPending && <p role="status" className="text-sm">Carregando pacotes…</p>}
+          {packages.isError && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm">Não foi possível consultar os pacotes.</p><Button type="button" size="sm" variant="outline" disabled={packages.isFetching} onClick={() => void packages.refetch()}>Tentar carregar pacotes novamente</Button></div>}
+          {packages.isSuccess && (packages.data.length ? <ul className="divide-y">{packages.data.map(pkg => <li className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm" key={pkg.id}><div className="space-y-1"><strong>{pkg.name}</strong><p className="text-muted-foreground">{creditPackageDescription(pkg)}</p></div><Button type="button" size="sm" variant="outline" disabled={request.isPending} onClick={() => { request.reset(); setSelected(pkg.id); }}>Selecionar pacote</Button></li>)}</ul> : <p className="text-sm text-muted-foreground">Nenhum pacote disponível no momento.</p>)}
           {requestedPackage && <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3"><p className="w-full text-sm">Criar pedido de {creditMoney(requestedPackage.price_cents)} para {requestedPackage.name}? Nenhum pagamento será feito por aqui.</p><Button size="sm" disabled={request.isPending} onClick={() => request.mutate(requestedPackage.id, { onSuccess: () => { setSelected(null); setPage(0); } })}>{request.isPending ? "Registrando…" : "Criar pedido"}</Button><Button variant="ghost" size="sm" disabled={request.isPending} onClick={() => setSelected(null)}>Cancelar</Button></div>}
           {request.isSuccess && <p role="status" className="break-words text-sm">Pedido registrado: <strong>{request.data}</strong>. Use essa referência ao tirar dúvidas sobre o pagamento manual e acompanhe a baixa em Pedidos pendentes de conciliação.</p>}
           {request.isError && <p role="alert" className="text-sm text-destructive">Não foi possível registrar o pedido. Atualize a página e tente novamente.</p>}

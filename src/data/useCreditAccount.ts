@@ -5,7 +5,7 @@ import type { Database } from "@/integrations/supabase/types";
 
 export type CreditOrder = { id: string; package_name: string; amount_cents: number; created_at: string };
 export type FinanceCreditOrder = CreditOrder & { user_id: string };
-type CreditPackage = { id: string; name: string; price_cents: number };
+export type CreditPackage = { id: string; name: string; price_cents: number; credit_cents: number; bonus_cents: number; bonus_days: number };
 type BonusLot = { id: string; remaining_cents: number; expires_at: string | null };
 export type CreditEntry = {
   id: string; occurred_at: string; kind: string; description: string; amount_cents: number;
@@ -15,13 +15,14 @@ export type CreditEntry = {
 };
 type CreditAccount = {
   purchased_balance_cents: number; bonus_balance_cents: number; bonus_lots: BonusLot[];
-  pending: CreditOrder[]; packages: CreditPackage[]; entries: CreditEntry[]; has_more: boolean;
+  pending: CreditOrder[]; entries: CreditEntry[]; has_more: boolean;
 };
 type PublicSchema = Database["public"];
 type WalletDatabase = Omit<Database, "public"> & {
   public: Omit<PublicSchema, "Functions"> & {
-    Functions: Omit<PublicSchema["Functions"], "my_credit_account" | "request_credit_package" | "can_write_finance" | "finance_pending_credit_orders" | "finance_settle_credit_package"> & {
+    Functions: Omit<PublicSchema["Functions"], "my_credit_account" | "ad_highlight_credit_packages" | "request_credit_package" | "can_write_finance" | "finance_pending_credit_orders" | "finance_settle_credit_package"> & {
       my_credit_account: { Args: { p_offset: number }; Returns: CreditAccount };
+      ad_highlight_credit_packages: { Args: Record<never, never>; Returns: CreditPackage[] };
       request_credit_package: { Args: { p_package: string }; Returns: string };
       can_write_finance: { Args: { p_user: string }; Returns: boolean };
       finance_pending_credit_orders: { Args: Record<never, never>; Returns: FinanceCreditOrder[] };
@@ -40,6 +41,14 @@ export function useCreditAccount(userId: string | undefined, page: number) {
     const { data, error } = await db.rpc("my_credit_account", { p_offset: page * CREDIT_PAGE_SIZE });
     if (error) throw error;
     return data;
+  } });
+}
+
+export function useCreditPackages(userId: string | undefined, enabled = true) {
+  return useQuery({ queryKey: ["credit-packages", userId], enabled: !!userId && enabled, retry: false, queryFn: async () => {
+    const { data, error } = await db.rpc("ad_highlight_credit_packages", {});
+    if (error) throw error;
+    return data ?? [];
   } });
 }
 
@@ -87,3 +96,7 @@ const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "
 const localDateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 export const creditMoney = (cents: number | null) => cents == null ? "Não registrado" : currency.format(cents / 100);
 export const creditDate = (value: string) => localDateTime.format(new Date(value));
+
+export function creditPackageDescription(pkg: Pick<CreditPackage, "price_cents" | "credit_cents" | "bonus_cents" | "bonus_days">) {
+  return `Pague ${creditMoney(pkg.price_cents)} e receba ${creditMoney(pkg.credit_cents)} em Créditos + ${creditMoney(pkg.bonus_cents)} em Bônus por ${pkg.bonus_days} dias após a conciliação.`;
+}

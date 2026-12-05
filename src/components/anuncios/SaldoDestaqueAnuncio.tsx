@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { useAdPlans, formatDurationDays } from "@/data/useAdPlans";
 import { useAdHighlightCreditPackages, useAdHighlightQuote, useRequestAdHighlightCredits, useSubmitAdHighlight, type HighlightPlanChoice, type HighlightQuote } from "@/data/useAdHighlightBalance";
-import { creditMoney } from "@/data/useCreditAccount";
+import { creditMoney, creditPackageDescription } from "@/data/useCreditAccount";
 import { ROUTES } from "@/routes/config";
 
 export function SeletorPlanoAnuncio({ value, onChange, disabled = false }: { value: HighlightPlanChoice | null; onChange: (plan: HighlightPlanChoice | null) => void; disabled?: boolean }) {
@@ -61,9 +61,8 @@ export function ModalSaldoAnuncio({ quote, userId, onClose, onBack }: { quote: H
         {packages.isError && <Button type="button" variant="outline" onClick={() => void packages.refetch()}>Tentar carregar pacotes novamente</Button>}
         {packages.data?.length === 0 && <p className="text-sm">Nenhum pacote disponível no momento.</p>}
         {packages.data?.map(pkg => <div className="space-y-2 rounded-lg border p-3 text-sm" key={pkg.id}>
-          <p className="font-semibold">{pkg.name} · A pagar: {creditMoney(pkg.price_cents)}</p>
-          <p>Créditos recebidos: {creditMoney(pkg.credit_cents)}</p>
-          <p className="text-muted-foreground">Bônus de 10%: {creditMoney(pkg.bonus_cents)}, válido por {pkg.bonus_days} dias após a conciliação.</p>
+          <p className="font-semibold">{pkg.name}</p>
+          <p className="text-muted-foreground">{creditPackageDescription(pkg)}</p>
           <Button type="button" size="sm" disabled={request.isPending} onClick={() => void buy(pkg.id, pkg.price_cents)}>Comprar {creditMoney(pkg.price_cents)} em créditos</Button>
         </div>)}
         {request.isError && <p role="alert" className="text-sm text-destructive">Não foi possível obter o pedido. Confira o valor atualizado do pacote e tente novamente.</p>}
