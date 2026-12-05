@@ -73,6 +73,7 @@ const CadastroPromotor = lazy(() => import("./pages/cadastro/CadastroPromotor"))
 const PromotorEstabelecimentos = lazy(() => import("./pages/promotor/PromotorEstabelecimentos"));
 const PromotorAtrativos = lazy(() => import("./pages/promotor/PromotorAtrativos"));
 const PromotorPerfil = lazy(() => import("./pages/PromotorPerfil"));
+const ContaCorrente = lazy(() => import("./pages/promotor/ContaCorrente"));
 const TermosPage = lazy(() => import("./pages/PlaceholderInfo").then(m => ({ default: m.TermosPage })));
 const PrivacidadePage = lazy(() => import("./pages/PlaceholderInfo").then(m => ({ default: m.PrivacidadePage })));
 const ImpulsionamentoPage = lazy(() => import("./pages/PlaceholderInfo").then(m => ({ default: m.ImpulsionamentoPage })));
@@ -208,6 +209,7 @@ export const AppRoutes = () => (
           <Route path={ROUTES.MEUS_EVENTOS} element={<ProtectedRoute><MeusEventos /></ProtectedRoute>} />
           <Route path={ROUTES.EVENTO_ENVIADO} element={<ProtectedRoute><EventoEnviado /></ProtectedRoute>} />
           <Route path={ROUTES.DIVULGADOR_STATUS} element={<ProtectedRoute><StatusDivulgador /></ProtectedRoute>} />
+          <Route path={ROUTES.FINANCEIRO_CONCILIACAO_CREDITOS} element={<ProtectedRoute><ContaCorrente finance /></ProtectedRoute>} />
           <Route path="/divulgador/:userId" element={<PublicProfile />} />
         </Route>
 
@@ -249,6 +251,7 @@ export const AppRoutes = () => (
           <Route path={ROUTES.PROMOTOR_ESTABELECIMENTOS} element={<PromotorEstabelecimentos />} />
           <Route path={ROUTES.PROMOTOR_ATRATIVOS} element={<PromotorAtrativos />} />
           <Route path={ROUTES.PROMOTOR_PERFIL} element={<PromotorPerfil />} />
+          <Route path={ROUTES.PROMOTOR_CONTA_CORRENTE} element={<ContaCorrente />} />
         </Route>
 
 

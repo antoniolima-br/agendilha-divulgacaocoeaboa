@@ -7,12 +7,15 @@ import * as useAppPermissionsModule from "@/hooks/useAppPermissions";
 import * as routeConfig from "@/routes/config";
 import { useAdModerationAccess } from "@/data/useAds";
 
+const { financeAccess, divulgadorStatus } = vi.hoisted(() => ({
+  financeAccess: vi.fn(() => ({ data: false, isError: false })),
+  divulgadorStatus: vi.fn(() => ({ isDivulgador: false })),
+}));
+vi.mock("@/data/useCreditAccount", () => ({ useFinanceCreditAccess: financeAccess }));
 vi.mock("@/data/useAds", () => ({ useAdModerationAccess: vi.fn() }));
 
 // Mock hooks
-vi.mock('@/data/useDivulgadorStatus', () => ({
-  useDivulgadorStatus: () => ({ loading: false, isAdmin: false, isDivulgador: false, profile: null, request: null, refresh: vi.fn() }),
-}));
+vi.mock("@/data/useDivulgadorStatus", () => ({ useDivulgadorStatus: divulgadorStatus }));
 vi.mock("@/hooks/useUserBadge", () => ({
   useUserBadge: () => ({ name: "Test User", initials: "TU", loaded: true }),
 }));
@@ -55,6 +58,8 @@ describe("SidebarMenu", () => {
   beforeEach(() => {
     cleanup();
     vi.clearAllMocks();
+    financeAccess.mockReturnValue({ data: false, isError: false });
+    divulgadorStatus.mockReturnValue({ isDivulgador: false });
     vi.mocked(useAdModerationAccess).mockReturnValue({ data: false, isPending: false });
   });
 
@@ -82,8 +87,10 @@ describe("SidebarMenu", () => {
     expect(screen.getByText("Test User")).toBeDefined();
     expect(screen.getByText("Usuário")).toBeDefined();
     
-    // Explorar items
-    expect(screen.getByText("Eventos")).toBeDefined();
+    // Um usuário comum vê a área pública, mas não os links de operação.
+    expect(screen.getByRole("button", { name: "Anúncios e Destaques" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Conta Corrente" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Conciliação de Créditos" })).not.toBeInTheDocument();
     // "Atrativos" é só de Divulgador/Admin — usuário comum não vê
     expect(screen.queryByText("Atrativos")).toBeNull();
     
@@ -127,6 +134,25 @@ describe("SidebarMenu", () => {
     // The management link is a child of this expandable group.
     fireEvent.click(screen.getByRole("button", { name: /Anúncios e Destaques/i }));
     expect(!!screen.queryByText("Anúncios (Gestão)")).toBe(allowed);
+  });
+
+  it.each([true, false])("checks the account area and finance access independently (%s)", (allowed) => {
+    financeAccess.mockReturnValue({ data: allowed, isError: false });
+    divulgadorStatus.mockReturnValue({ isDivulgador: !allowed });
+    vi.mocked(routeConfig.routeExists).mockReturnValue(true);
+    vi.mocked(useAppPermissionsModule.useAppPermissions).mockReturnValue({
+      isMaster: false, isAdmin: false, isPromoter: false,
+    } as ReturnType<typeof useAppPermissionsModule.useAppPermissions>);
+    renderSidebar();
+    const wallet = screen.queryByRole("link", { name: "Conta Corrente" });
+    const reconciliation = screen.queryByRole("link", { name: "Conciliação de Créditos" });
+    if (allowed) {
+      expect(wallet).toBeNull();
+      expect(reconciliation).toHaveAttribute("href", routeConfig.ROUTES.FINANCEIRO_CONCILIACAO_CREDITOS);
+    } else {
+      expect(wallet).toHaveAttribute("href", routeConfig.ROUTES.PROMOTOR_CONTA_CORRENTE);
+      expect(reconciliation).toBeNull();
+    }
   });
 
   it("hides items whose routes do not exist", () => {

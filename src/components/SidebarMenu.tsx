@@ -20,6 +20,8 @@ import logoCoeABoa from "@/assets/coeaboa-logo.webp";
 import { sidebarConfig, SidebarItem, Role } from "./layout/sidebarItems";
 import { routeExists } from "@/routes/config";
 import { useAdModerationAccess } from "@/data/useAds";
+import { useFinanceCreditAccess } from "@/data/useCreditAccount";
+import { useDivulgadorStatus } from "@/data/useDivulgadorStatus";
 
 interface Props {
   onClose?: () => void;
@@ -58,9 +60,13 @@ export function SidebarMenu({ onClose }: Props) {
   };
 
   const { data: canModerateAds } = useAdModerationAccess();
+  const { isDivulgador } = useDivulgadorStatus();
+  const financeAccess = useFinanceCreditAccess(user?.id);
   const filterItemsByRoleAndRoute = (items: SidebarItem[]) => {
     return items.filter(item => {
       if (item.id === "anuncios_admin") return canModerateAds && routeExists(item.path);
+      if (item.id === "promoter_wallet") return !!user && isDivulgador && routeExists(item.path);
+      if (item.id === "credit_reconciliation") return !financeAccess.isError && financeAccess.data === true && routeExists(item.path);
       const hasRole = item.roles.includes(currentRole);
       if (!hasRole) return false;
       return routeExists(item.path);

@@ -49,6 +49,8 @@ export const ROUTES = {
   PROMOTOR_ESTABELECIMENTOS: "/promotor/estabelecimentos",
   PROMOTOR_ATRATIVOS: "/promotor/atrativos",
   PROMOTOR_PERFIL: "/promotor/perfil",
+  PROMOTOR_CONTA_CORRENTE: "/promotor/conta-corrente",
+  FINANCEIRO_CONCILIACAO_CREDITOS: "/financeiro/conciliacao-creditos",
   TERMOS: "/termos",
   PRIVACIDADE: "/privacidade",
   IMPULSIONAMENTO: "/impulsionamento-em-breve",

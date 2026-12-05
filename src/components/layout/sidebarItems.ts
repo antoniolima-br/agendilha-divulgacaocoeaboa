@@ -21,6 +21,7 @@ import {
   MessageSquare,
   Building2,
   ShoppingBag,
+  Wallet,
   Settings2
 } from "lucide-react";
 import { ROUTES } from "@/routes/config";
@@ -131,6 +132,20 @@ export const sidebarConfig: SidebarSection[] = [
     title: "Operação",
     roles: ["promoter", "admin", "master"],
     items: [
+      {
+        id: "promoter_wallet",
+        label: "Conta Corrente",
+        path: ROUTES.PROMOTOR_CONTA_CORRENTE,
+        icon: Wallet,
+        roles: ["promoter"]
+      },
+      {
+        id: "credit_reconciliation",
+        label: "Conciliação de Créditos",
+        path: ROUTES.FINANCEIRO_CONCILIACAO_CREDITOS,
+        icon: ClipboardList,
+        roles: ["admin", "master"]
+      },
       { 
         id: "my_submissions", 
         label: "Meus Envios", 
