@@ -60,6 +60,8 @@ export interface Ad {
   neighborhood: string | null;
   photos: string[];
   status: AdStatus;
+  workflow_stage?: string;
+  review_cycle?: number;
   is_highlight: boolean;
   highlight_plan_id: string | null;
   highlight_until: string | null;
@@ -76,7 +78,8 @@ export interface ModerationAd extends Ad {
 }
 
 export const AD_CATEGORIES = ["Produtos", "Serviços", "Espaço para eventos", "Equipamentos", "Alimentos e bebidas", "Artesanato", "Vagas e freelas", "Outros"] as const;
-const AD_COLUMNS = "id, user_id, title, description, category, price_cents, contact_whatsapp, city, neighborhood, photos, status, is_highlight, highlight_plan_id, highlight_until, event_date, ad_type, views_count, created_at";
+const AD_COLUMNS = "id, user_id, title, description, category, price_cents, contact_whatsapp, city, neighborhood, photos, status, is_highlight, highlight_plan_id, highlight_until, event_date, ad_type, views_count, created_at, workflow_stage, review_cycle";
+export const AD_WAITING_BALANCE = "aguardando_saldo";
 export const ADS_KEY = ["ads"] as const;
 
 export function usePublishedAds() {

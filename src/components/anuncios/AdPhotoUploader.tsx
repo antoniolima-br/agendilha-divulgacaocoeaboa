@@ -10,10 +10,11 @@ interface Props {
   userId: string;
   paths: string[];
   onChange: (paths: string[]) => void;
+  onUploadingChange?: (uploading: boolean) => void;
 }
 
 /** Envio de até 5 fotos do anúncio, com miniaturas e remoção. */
-export function AdPhotoUploader({ userId, paths, onChange }: Props) {
+export function AdPhotoUploader({ userId, paths, onChange, onUploadingChange }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [enviando, setEnviando] = useState(false);
   const { data: urls = {} } = useAdPhotoUrls(paths);
@@ -27,20 +28,25 @@ export function AdPhotoUploader({ userId, paths, onChange }: Props) {
     }
 
     setEnviando(true);
-    const novos: string[] = [];
-    for (const file of Array.from(files).slice(0, espaco)) {
-      try {
-        novos.push(await uploadAdPhoto(file, userId));
-      } catch (e) {
-        handleError(e, "Não deu pra enviar essa foto. Tenta outra.");
+    onUploadingChange?.(true);
+    try {
+      const novos: string[] = [];
+      for (const file of Array.from(files).slice(0, espaco)) {
+        try {
+          novos.push(await uploadAdPhoto(file, userId));
+        } catch (e) {
+          handleError(e, "Não deu pra enviar essa foto. Tenta outra.");
+        }
       }
+      if (novos.length > 0) {
+        onChange([...paths, ...novos]);
+        toast.success(novos.length === 1 ? "Foto adicionada." : `${novos.length} fotos adicionadas.`);
+      }
+    } finally {
+      setEnviando(false);
+      onUploadingChange?.(false);
+      if (inputRef.current) inputRef.current.value = "";
     }
-    setEnviando(false);
-    if (novos.length > 0) {
-      onChange([...paths, ...novos]);
-      toast.success(novos.length === 1 ? "Foto adicionada." : `${novos.length} fotos adicionadas.`);
-    }
-    if (inputRef.current) inputRef.current.value = "";
   }
 
   function remover(path: string) {

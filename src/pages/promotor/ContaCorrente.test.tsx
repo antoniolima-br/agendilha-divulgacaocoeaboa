@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ContaCorrente from "./ContaCorrente";
 
@@ -30,7 +31,7 @@ const entry = {
 
 function showAccount(finance = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><ContaCorrente finance={finance} /></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><MemoryRouter><ContaCorrente finance={finance} /></MemoryRouter></QueryClientProvider>);
 }
 
 afterEach(() => { cleanup(); rpc.mockReset(); });

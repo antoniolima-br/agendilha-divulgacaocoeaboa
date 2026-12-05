@@ -1,0 +1,15 @@
+# Validação — Etapa 2: destaque de anúncio
+
+Use um ambiente de teste e contas próprias de Divulgador, Financeiro e Curadoria. Não use os anúncios nem os pedidos reais para os cenários abaixo.
+
+| Cenário | Como testar | Resultado esperado |
+| --- | --- | --- |
+| Saldo suficiente | Confira o saldo em **Conta Corrente**. Crie um anúncio **Com destaque**, selecione o plano e envie. Inclua saldo de Bônus e Créditos no teste. | O anúncio vai à Curadoria, sem publicação. O extrato mostra um débito com as duas origens separadas. Havendo mais de um lote de Bônus, o que vence primeiro é consumido primeiro, antes dos Créditos. |
+| Saldo insuficiente | Com um saldo menor que o plano, envie um anúncio com fotos, título, texto e dados de contato. Feche o modal e abra **Meus anúncios** e o detalhe do anúncio. | Modal mostra plano, custo, Créditos, Bônus, valor faltante e pacotes. O selo **Aguardando saldo** permanece depois de recarregar. As fotos e os campos continuam salvos. Nenhum débito, publicação ou item na fila da Curadoria. |
+| Compra e conciliação | No modal, escolha um pacote e confira se pagar/receber, Bônus de 10% e validade de 30 dias estão claros. Abra **Acompanhar pedido** e confira o pedido pendente na Conta Corrente. Repita a compra do mesmo pacote enquanto estiver pendente. Concilie o pedido pelo fluxo já existente do Financeiro. | O mesmo pedido pendente é recuperado. Antes da baixa, não há saldo novo. Após a baixa, aparecem os Créditos e o Bônus; o anúncio continua em **Aguardando saldo**, sem envio automático. |
+| Retomada | Depois da conciliação, volte a **Meus anúncios** e escolha **Tentar enviar novamente**. Teste também uma compra que ainda não cubra o custo. | Com saldo suficiente, há um débito integral e o anúncio vai à Curadoria; publicar continua sendo uma ação separada. Se o saldo ainda não cobrir o custo, o modal mostra o novo valor faltante e não há débito parcial. |
+| Duplo clique e repetição | Clique duas vezes em enviar, comprar ou retomar, e tente retomar o mesmo anúncio em duas abas. | Apenas um anúncio por tentativa de criação, um pedido pendente por pacote nas mesmas condições e um débito por anúncio e ciclo. O extrato não deve mostrar débito duplicado. |
+| Mudança de plano | Salve um anúncio sem saldo; depois altere o preço ou desative o plano no catálogo de teste. Com saldo agora suficiente, tente reenviar. | O app solicita que o titular selecione e confirme um plano vigente. Nenhum valor é cobrado antes da confirmação explícita. |
+| Isolamento | Em sessão anônima e depois como outro Divulgador, abra pelo link o detalhe do anúncio aguardando saldo. Verifique separadamente que a fila da Curadoria não contém o anúncio. | O anúncio aguardando saldo e suas fotos não são exibidos a outros usuários, e a equipe ainda não recebe o anúncio na fila. |
+
+As verificações de configuração feitas no banco ativo são somente leitura. Os cenários que criam um anúncio, compram, conciliam ou debitam precisam ser executados em ambiente de teste.

@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Plus, ShoppingBag } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAppPermissions } from "@/hooks/useAppPermissions";
-import { useMyAds } from "@/data/useAds";
+import { AD_WAITING_BALANCE, useMyAds } from "@/data/useAds";
 import { AdCard } from "@/components/anuncios/AdCard";
+import { RetomarDestaqueAnuncio } from "@/components/anuncios/SaldoDestaqueAnuncio";
 import { ROUTES } from "@/routes/config";
 
 export default function MeusAnuncios() {
@@ -52,13 +53,14 @@ export default function MeusAnuncios() {
             {anuncios.map((ad) => (
               <div key={ad.id} className="space-y-2">
                 <AdCard ad={ad} showStatus />
+                {ad.workflow_stage === AD_WAITING_BALANCE && <RetomarDestaqueAnuncio adId={ad.id} userId={user.id} />}
                 {ad.status === "recusado" && (
                   <p className="px-3 text-xs text-destructive">O anúncio foi recusado. Você pode editar e reenviar.</p>
                 )}
                 {ad.status === "ajustes" && (
                   <p className="px-3 text-xs text-muted-foreground">O anúncio precisa de ajustes antes de uma nova análise.</p>
                 )}
-                {(["pendente", "ajustes", "recusado"] as const).some((status) => status === ad.status) && (
+                {ad.workflow_stage !== AD_WAITING_BALANCE && (["pendente", "ajustes", "recusado"] as const).some((status) => status === ad.status) && (
                   <Button asChild variant="outline" size="sm" className="font-semibold">
                     <Link to={`/anuncios/${ad.id}/editar`}>Editar e reenviar</Link>
                   </Button>

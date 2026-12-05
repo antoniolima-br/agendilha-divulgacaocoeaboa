@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, ImageIcon, MapPin, MessageCircle, Sparkles } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { useAd } from "@/data/useAds";
+import { AD_WAITING_BALANCE, useAd } from "@/data/useAds";
+import { RetomarDestaqueAnuncio } from "@/components/anuncios/SaldoDestaqueAnuncio";
 import { useAdPhotoUrls } from "@/data/useAdPhotoUrls";
 import { formatPriceBRL } from "@/data/useAdPlans";
 import { buildWhatsappUrl } from "@/lib/whatsapp";
@@ -21,10 +22,12 @@ export default function AnuncioDetalhe() {
   const { data: urls = {} } = useAdPhotoUrls(ad?.photos ?? []);
   const [destaqueAberto, setDestaqueAberto] = useState(false);
 
+  const aguardandoSaldo = ad?.workflow_stage === AD_WAITING_BALANCE;
+
   useEffect(() => {
-    if (!ad?.id) return;
+    if (!ad?.id || aguardandoSaldo) return;
     void supabase.rpc("increment_ad_views", { target_ad_id: ad.id });
-  }, [ad?.id]);
+  }, [ad?.id, aguardandoSaldo]);
 
   if (isLoading) return <LoadingState message="Abrindo anúncio…" fullPage />;
 
@@ -50,9 +53,9 @@ export default function AnuncioDetalhe() {
     <PageContainer>
       <div className="space-y-6 max-w-3xl">
         <Button asChild variant="ghost" size="sm" className="font-medium -ml-2">
-          <Link to={ROUTES.ANUNCIOS}>
+          <Link to={aguardandoSaldo ? ROUTES.MEUS_ANUNCIOS : ROUTES.ANUNCIOS}>
             <ArrowLeft className="h-4 w-4 mr-1.5" />
-            Anúncios
+            {aguardandoSaldo ? "Meus anúncios" : "Anúncios"}
           </Link>
         </Button>
 
@@ -107,8 +110,15 @@ export default function AnuncioDetalhe() {
 
         <p className="text-sm leading-relaxed whitespace-pre-line">{ad.description}</p>
 
+        {aguardandoSaldo && user && souDono && (
+          <section aria-label="Situação do destaque" className="space-y-3 rounded-xl border p-4">
+            <Badge variant="secondary">Aguardando saldo</Badge>
+            <RetomarDestaqueAnuncio adId={ad.id} userId={user.id} />
+          </section>
+        )}
+
         <div className="flex flex-wrap gap-2">
-          {linkWhats && (
+          {!aguardandoSaldo && linkWhats && (
             <Button asChild className="font-bold">
               <a href={linkWhats} target="_blank" rel="noopener noreferrer">
                 <MessageCircle className="h-4 w-4 mr-2 text-[#25D366]" />
@@ -116,7 +126,7 @@ export default function AnuncioDetalhe() {
               </a>
             </Button>
           )}
-          {souDono && (
+          {souDono && !aguardandoSaldo && (
             <>
               <Button
                 variant="outline"

@@ -10,10 +10,11 @@ export interface AdPlan {
   duration_days: number;
   is_active: boolean;
   display_order: number;
+  updated_at: string;
 }
 
 const AD_PLAN_COLUMNS =
-  "id, name, description, benefits, price_cents, duration_days, is_active, display_order";
+  "id, name, description, benefits, price_cents, duration_days, is_active, display_order, updated_at";
 
 export const AD_PLANS_KEY = ["ad_plans"] as const;
 

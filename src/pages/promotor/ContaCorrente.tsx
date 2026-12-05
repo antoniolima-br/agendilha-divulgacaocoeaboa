@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { Clock3, Gift, RefreshCw, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
@@ -60,6 +61,13 @@ function Account({ userId }: { userId: string }) {
   const settings = useAppSettings();
   const supportUrl = buildWhatsappUrl(settingOr(settings.data, SETTING_KEYS.teamWhatsapp), "Olá! Preciso de ajuda com uma compra de Créditos no Coé a Boa.");
   const data = account.data;
+  const { hash } = useLocation();
+  const loaded = !!data;
+  useEffect(() => {
+    if (!loaded || !hash.startsWith("#pedido-")) return;
+    const target = document.getElementById(hash.slice(1)) ?? document.getElementById("pedidos-pendentes");
+    target?.scrollIntoView({ block: "start" });
+  }, [hash, loaded]);
   const expiry = data?.bonus_lots.filter(lot => lot.expires_at && lot.remaining_cents > 0);
   const requestedPackage = data?.packages.find(pkg => pkg.id === selected);
 
@@ -81,10 +89,10 @@ function Account({ userId }: { userId: string }) {
           <p className="text-sm text-muted-foreground">Datas e horários no fuso deste dispositivo.</p>
           {expiry?.length ? <ul className="divide-y">{expiry.map(lot => lot.expires_at && <li className="flex flex-wrap justify-between gap-2 py-2 text-sm" key={lot.id}><time dateTime={lot.expires_at}>{creditDate(lot.expires_at)}</time><strong>{creditMoney(lot.remaining_cents)}</strong></li>)}</ul> : <p className="text-sm text-muted-foreground">Nenhum Bônus com vencimento próximo.</p>}
         </section>
-        <section className="space-y-3 rounded-xl border bg-card p-5">
+        <section id="pedidos-pendentes" className="scroll-mt-24 space-y-3 rounded-xl border bg-card p-5">
           <h2 className="text-lg font-semibold">Pedidos pendentes de conciliação</h2>
           <p className="text-sm text-muted-foreground">Estes pedidos não fazem parte do saldo disponível. O saldo só é liberado depois que o Financeiro confere o pagamento e dá a baixa.</p>
-          {data.pending.length ? <ul className="divide-y">{data.pending.map(order => <li className="py-2 text-sm" key={order.id}><div className="flex flex-wrap justify-between gap-2"><strong>{order.package_name}</strong><span>{creditMoney(order.amount_cents)}</span></div><p className="break-all text-xs text-muted-foreground">{creditDate(order.created_at)} · Pedido {order.id}</p></li>)}</ul> : <p className="text-sm text-muted-foreground">Nenhum pedido pendente.</p>}
+          {data.pending.length ? <ul className="divide-y">{data.pending.map(order => <li id={`pedido-${order.id}`} className="scroll-mt-24 py-2 text-sm target:rounded-md target:bg-primary/10" key={order.id}><div className="flex flex-wrap justify-between gap-2"><strong>{order.package_name}</strong><span>{creditMoney(order.amount_cents)}</span></div><p className="break-all text-xs text-muted-foreground">{creditDate(order.created_at)} · Pedido {order.id}</p></li>)}</ul> : <p className="text-sm text-muted-foreground">Nenhum pedido pendente.</p>}
         </section>
         <section className="space-y-3 rounded-xl border bg-card p-5">
           <h2 className="text-lg font-semibold">Comprar Créditos</h2>

@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { ImageIcon, MapPin, Sparkles } from "lucide-react";
 import { useAdCoverUrl } from "@/data/useAdPhotoUrls";
 import { formatPriceBRL } from "@/data/useAdPlans";
-import type { Ad } from "@/data/useAds";
+import { AD_WAITING_BALANCE, type Ad } from "@/data/useAds";
 
 const STATUS_LABEL: Record<Ad["status"], string> = {
   pendente: "Em análise",
@@ -55,7 +55,7 @@ export function AdCard({ ad, showStatus = false, to }: Props) {
           <Badge variant="outline">{ad.category}</Badge>
           {showStatus && (
             <Badge variant={ad.status === "publicado" ? "secondary" : "outline"}>
-              {STATUS_LABEL[ad.status]}
+              {ad.workflow_stage === AD_WAITING_BALANCE ? "Aguardando saldo" : STATUS_LABEL[ad.status]}
             </Badge>
           )}
         </div>

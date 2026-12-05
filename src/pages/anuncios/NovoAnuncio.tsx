@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { LoadingState } from "@/components/ui/LoadingState";
@@ -19,9 +19,10 @@ import { toast } from "sonner";
 import { handleError } from "@/lib/error-handler";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAppPermissions } from "@/hooks/useAppPermissions";
-import { AD_CATEGORIES, useAd, useCreateAd, useUpdateAd } from "@/data/useAds";
+import { AD_CATEGORIES, AD_WAITING_BALANCE, useAd, useCreateAd, useUpdateAd } from "@/data/useAds";
 import { AdPhotoUploader } from "@/components/anuncios/AdPhotoUploader";
-import { DestaqueAnuncioModal } from "@/components/anuncios/DestaqueAnuncioModal";
+import { ModalSaldoAnuncio, SeletorPlanoAnuncio } from "@/components/anuncios/SaldoDestaqueAnuncio";
+import { useSubmitAdHighlight, type HighlightPlanChoice, type HighlightQuote } from "@/data/useAdHighlightBalance";
 import { inputToCents, centsToInput } from "@/data/useAdPlans";
 import { formatPhoneDisplay, validateBrazilianMobile } from "@/lib/whatsapp";
 import { ROUTES } from "@/routes/config";
@@ -55,9 +56,13 @@ export default function NovoAnuncio() {
   const [neighborhood, setNeighborhood] = useState("");
   const [eventDate, setEventDate] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
+  const [enviandoFotos, setEnviandoFotos] = useState(false);
   const [comDestaque, setComDestaque] = useState(false);
-  const [destaqueAberto, setDestaqueAberto] = useState(false);
-  const [tituloEnviado, setTituloEnviado] = useState<string | null>(null);
+  const [plan, setPlan] = useState<HighlightPlanChoice | null>(null);
+  const [quote, setQuote] = useState<HighlightQuote | null>(null);
+  const requestId = useRef<string | null>(null);
+  const lock = useRef(false);
+  const destaque = useSubmitAdHighlight(user?.id);
 
   useEffect(() => {
     if (!existente) return;
@@ -70,15 +75,19 @@ export default function NovoAnuncio() {
     setNeighborhood(existente.neighborhood ?? "");
     setEventDate(isoParaDatetimeLocal(existente.event_date));
     setPhotos(existente.photos);
-    setComDestaque(existente.is_highlight);
+    setComDestaque(existente.ad_type === "destaque");
   }, [existente]);
 
   const podeAnunciar = isPromoter || isAdmin;
-  const salvando = criar.isPending || atualizar.isPending;
+  const salvando = criar.isPending || atualizar.isPending || destaque.isPending;
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
-    if (!user) return;
+    if (!user || lock.current || quote || enviandoFotos) return;
+    if (!editando && comDestaque && !plan) {
+      toast.error("Escolha um plano de destaque antes de enviar.");
+      return;
+    }
 
     let contactWhatsapp = "";
     if (whats.trim()) {
@@ -121,23 +130,33 @@ export default function NovoAnuncio() {
       ad_type: (comDestaque ? "destaque" : "gratuito") as "gratuito" | "destaque",
     };
 
+    lock.current = true;
     try {
       if (editando && id && existente) {
         await atualizar.mutateAsync({ id, input, resubmit: existente.status === "ajustes" || existente.status === "recusado" });
         toast.success("Anúncio atualizado. Voltou para análise da equipe.");
         navigate(ROUTES.MEUS_ANUNCIOS);
-        return;
-      }
-      const novo = await criar.mutateAsync({ userId: user.id, input });
-      toast.success("Anúncio enviado! A equipe confere e publica.");
-      if (comDestaque) {
-        setTituloEnviado(novo.title);
-        setDestaqueAberto(true);
+      } else if (comDestaque && plan) {
+        requestId.current ??= crypto.randomUUID();
+        const result = await destaque.mutateAsync({ id: requestId.current, cycle: 0, plan, input });
+        if (result.outcome === "waiting") {
+          setQuote(result);
+        } else if (result.outcome === "confirm_plan") {
+          toast.info("Anúncio salvo. Confira e confirme o plano atualizado em Meus anúncios.");
+          navigate(ROUTES.MEUS_ANUNCIOS);
+        } else {
+          toast.success("Anúncio enviado à Curadoria. Ele ainda não foi publicado.");
+          navigate(ROUTES.MEUS_ANUNCIOS);
+        }
       } else {
+        await criar.mutateAsync({ userId: user.id, input });
+        toast.success("Anúncio enviado! A equipe confere e publica.");
         navigate(ROUTES.MEUS_ANUNCIOS);
       }
     } catch (err) {
       handleError(err, "Não deu pra salvar o anúncio agora");
+    } finally {
+      lock.current = false;
     }
   }
 
@@ -148,6 +167,9 @@ export default function NovoAnuncio() {
   if (!podeAnunciar) return <Navigate to={ROUTES.ANUNCIOS} replace />;
   if (editando && (!existente || existente.user_id !== user.id || existente.status === "aprovado" || existente.status === "publicado")) {
     return <Navigate to={ROUTES.MEUS_ANUNCIOS} replace />;
+  }
+  if (editando && existente?.workflow_stage === AD_WAITING_BALANCE) {
+    return <Navigate to={`/anuncios/${existente.id}`} replace />;
   }
 
   return (
@@ -300,15 +322,17 @@ export default function NovoAnuncio() {
                 </div>
               </div>
 
+              {!editando && comDestaque && <SeletorPlanoAnuncio value={plan} onChange={setPlan} disabled={salvando} />}
+
               <div className="space-y-2">
                 <Label>Fotos</Label>
-                <AdPhotoUploader userId={user.id} paths={photos} onChange={setPhotos} />
+                <AdPhotoUploader userId={user.id} paths={photos} onChange={setPhotos} onUploadingChange={setEnviandoFotos} />
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <Button type="submit" disabled={salvando} className="font-bold">
-                  {salvando && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                  {editando ? "Salvar alterações" : "Enviar anúncio"}
+                <Button type="submit" disabled={salvando || enviandoFotos} className="font-bold">
+                  {(salvando || enviandoFotos) && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                  {enviandoFotos ? "Enviando fotos…" : editando ? "Salvar alterações" : "Enviar anúncio"}
                 </Button>
                 <Button
                   type="button"
@@ -324,14 +348,11 @@ export default function NovoAnuncio() {
         </Card>
       </div>
 
-      <DestaqueAnuncioModal
-        open={destaqueAberto}
-        onOpenChange={(aberto) => {
-          setDestaqueAberto(aberto);
-          if (!aberto) navigate(ROUTES.MEUS_ANUNCIOS);
-        }}
-        adTitle={tituloEnviado}
-      />
+      {!editando && quote?.outcome === "waiting" && (
+        <ModalSaldoAnuncio quote={quote} userId={user.id}
+          onClose={() => navigate(ROUTES.MEUS_ANUNCIOS)}
+          onBack={() => navigate(`/anuncios/${quote.ad_id}`)} />
+      )}
     </PageContainer>
   );
 }
