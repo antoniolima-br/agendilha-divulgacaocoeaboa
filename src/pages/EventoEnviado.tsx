@@ -277,7 +277,7 @@ export default function EventoEnviado() {
 
           {pacotes.length > 0 && (
             <div className="grid gap-4 sm:grid-cols-2">
-              {pacotes.slice(0, 2).map((pkg, i) => {
+              {pacotes.map((pkg, i) => {
                 const roxo = i % 2 === 0;
                 const CardIcon = roxo ? Zap : Crown;
                 return (

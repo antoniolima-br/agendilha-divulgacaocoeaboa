@@ -86,7 +86,7 @@ export function DestaqueModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg rounded-2xl">
+      <DialogContent className="max-w-lg max-h-[90dvh] flex flex-col rounded-2xl">
         <DialogHeader>
           <div className="h-11 w-11 rounded-full bg-primary/10 flex items-center justify-center mb-1">
             <Sparkles className="h-5 w-5 text-primary" />
@@ -117,7 +117,7 @@ export function DestaqueModal({
             </Button>
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid min-h-0 gap-3 overflow-y-auto p-2 sm:grid-cols-2">
             {packages.map((pkg, i) => {
               const style = CARD_STYLES[i % CARD_STYLES.length];
               const isSelected = chosen?.id === pkg.id;
