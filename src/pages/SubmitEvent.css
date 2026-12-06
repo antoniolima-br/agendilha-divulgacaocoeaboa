@@ -1,0 +1,261 @@
+/* Radix mounts the form's dialogs and select menus in portals, outside the route. */
+:is(.submit-event-surface, body:has(.submit-event-surface) :is([role="dialog"], [role="alertdialog"], [role="listbox"])) {
+  --primary-foreground: 0 0% 100%;
+  --muted-foreground: 30 24% 32%;
+  --input: 30 24% 42%;
+  --ring: 24 14% 10%;
+  --secondary: 30 24% 31%;
+  --destructive: 0 60% 40%;
+
+  & :where(button, a, input, textarea, select, [role="option"], [tabindex]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  & :where(button, input, textarea, select):disabled {
+    opacity: 1;
+  }
+
+  & :is(button, a).bg-primary.text-primary-foreground {
+    background-color: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
+  }
+
+  & :is(button, a).bg-primary.text-primary-foreground:hover:not(:disabled) {
+    background-color: hsl(30 18% 24%);
+  }
+
+  & button.bg-primary.text-primary-foreground:disabled {
+    background-color: hsl(30 18% 30%);
+  }
+
+  & button.bg-secondary.text-secondary-foreground:hover:not(:disabled) {
+    background-color: hsl(var(--secondary));
+  }
+
+  & :where(button, input, textarea, select):is(.border-input, .border-border),
+  & :where(button, label).border-dashed {
+    border-color: hsl(var(--input));
+  }
+
+  & button.border-input:not(:hover) {
+    color: hsl(var(--foreground));
+  }
+
+  & button[class*="hover:bg-accent"]:not([role="switch"]):not([role="checkbox"]):not(.border-0),
+  & a[class*="hover:bg-accent"].whitespace-nowrap {
+    border: 1px solid hsl(var(--input));
+  }
+
+  & button:has(> .sr-only):is(.absolute, .opacity-70) {
+    opacity: 1;
+  }
+
+  & :where([role="checkbox"], [role="switch"]) {
+    border-color: hsl(var(--input));
+  }
+
+  & :where(button, a).whitespace-nowrap:not(.sr-only) {
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  & :where(button, a).whitespace-nowrap:not(.sr-only, .w-10) {
+    min-block-size: 2.25rem;
+    height: auto;
+    padding-block: 0.5rem;
+  }
+
+  & :where(button, a).whitespace-nowrap.min-h-12 {
+    min-block-size: 3rem;
+  }
+
+  & :where(button, a) > :where(span, div):not(.sr-only) {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  & :where(button, a) .truncate {
+    max-width: 100%;
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+  }
+
+  & :where(button, a):hover[class*="hover:bg-accent"] .text-muted-foreground {
+    color: hsl(var(--accent-foreground));
+  }
+
+  & :where(button, a) > svg {
+    flex-shrink: 0;
+  }
+
+  & :where(a[href], button.underline-offset-4):not(.sr-only) {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  & input.border-none {
+    border: 1px solid hsl(var(--input));
+  }
+
+  & :where(legend, label) {
+    overflow-wrap: anywhere;
+  }
+
+  & [role="combobox"] {
+    min-width: 0;
+    min-height: 2.5rem;
+    height: auto;
+    gap: 0.5rem;
+  }
+
+  & [role="combobox"] > span.line-clamp-1 {
+    display: block;
+    overflow: visible;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+
+  & :where([role="combobox"] > svg, button > svg.opacity-50, button:has(> .sr-only)) {
+    flex-shrink: 0;
+    opacity: 1;
+  }
+
+  & :where(input, textarea)::placeholder {
+    color: hsl(var(--muted-foreground));
+    opacity: 1;
+  }
+
+  & [cmdk-input-wrapper] {
+    border-color: hsl(var(--input));
+  }
+
+  & [cmdk-input-wrapper]:focus-within {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: -2px;
+  }
+
+  & [cmdk-input-wrapper] > input:focus-visible {
+    outline: none;
+  }
+
+  & :is([role="option"], [data-state="checked"][role="checkbox"]) > svg {
+    flex-shrink: 0;
+  }
+
+  & [role="option"] {
+    overflow-wrap: anywhere;
+  }
+
+  & [cmdk-input-wrapper] > svg.opacity-50 {
+    opacity: 1;
+  }
+
+  & :where(button[role="combobox"], button[aria-haspopup="dialog"]).h-12 {
+    min-block-size: 3rem;
+  }
+
+  & :where(input[type="date"], input[type="time"]) { min-width: 0; }
+  & :where(.text-emerald-500, .text-emerald-600, .text-emerald-700) { color: #065f46; }
+  & :where(.text-amber-500, .text-amber-600, .text-amber-700) { color: #78350f; }
+  & :where(.text-green-500) { color: #166534; }
+
+  & :where(.text-\[10px\], .text-\[11px\]) {
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+}
+
+.submit-event-surface button[aria-pressed]:not([role]) {
+  border-color: hsl(var(--input));
+}
+
+.submit-event-surface button[aria-pressed="true"]:not([role]) {
+  border-color: hsl(var(--primary));
+  box-shadow: inset 0 0 0 1px hsl(var(--primary));
+}
+
+.submit-event-surface :where(button, a):not(.sr-only).truncate {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+.submit-event-surface [aria-label="Destaque premium"] {
+  --ring: 43 96% 56%;
+}
+
+.submit-event-surface [aria-label="Destaque premium"] button:not([aria-haspopup]) {
+  border: 1px solid #a3a3a3;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  color: #e5e5e5;
+}
+
+.submit-event-surface [aria-label="Destaque premium"] button[aria-haspopup="dialog"] {
+  background-color: #713f12;
+  border: 1px solid #fbbf24;
+  color: white;
+}
+
+.submit-event-surface [aria-label="Destaque premium"] button[aria-haspopup="dialog"]:hover {
+  background-color: #422006;
+}
+
+.submit-event-surface [aria-label="Destaque premium"] button[aria-haspopup="dialog"]:disabled {
+  background-color: #524235;
+}
+
+/* Leave anchored popovers (such as the calendar) at their intrinsic width. */
+body:has(.submit-event-surface) :is([role="dialog"], [role="alertdialog"]).fixed {
+  width: calc(100% - 1.5rem);
+  max-height: 90dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+body:has(.submit-event-surface) [role="dialog"].fixed:has(> button.absolute > .sr-only) > :first-child {
+  min-width: 0;
+  padding-inline-end: 0.75rem;
+}
+
+body:has(.submit-event-surface) .submit-event-calendar :is(button.h-7, button.h-9) {
+  opacity: 1;
+  padding-block: 0;
+}
+
+body:has(.submit-event-surface) .submit-event-calendar button.h-7 {
+  min-block-size: 1.75rem;
+  height: 1.75rem;
+}
+
+body:has(.submit-event-surface) .submit-event-calendar button.h-9 {
+  border-color: transparent;
+  border-width: 0;
+  height: 2.25rem;
+}
+
+body:has(.submit-event-surface) .event-highlight-dialog .bg-purple-600 { background-color: #6b21a8; }
+body:has(.submit-event-surface) .event-highlight-dialog button[aria-pressed] {
+  opacity: 1;
+  overflow-wrap: anywhere;
+}
+body:has(.submit-event-surface) .event-highlight-dialog .text-purple-100\/85 { color: #faf5ff; }
+body:has(.submit-event-surface) .event-highlight-dialog .text-amber-900\/85 { color: #451a03; }
+body:has(.submit-event-surface) .event-highlight-confirm {
+  background-image: none;
+  background-color: #581c87;
+  color: #fff;
+  opacity: 1;
+}
+body:has(.submit-event-surface) .event-highlight-confirm:hover { background-color: #6b21a8; }
+body:has(.submit-event-surface) .event-highlight-confirm:disabled { background-color: #57425f; }
+body:has(.submit-event-surface) .event-highlight-cancel {
+  border: 1px solid hsl(var(--input));
+  color: hsl(var(--foreground));
+}

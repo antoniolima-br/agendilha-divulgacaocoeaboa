@@ -732,14 +732,14 @@ export default function SubmissionForm() {
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
       <div className="mb-6 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-widest text-primary">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold uppercase tracking-widest text-primary">
             Etapa {currentStep} de {steps.length} · {steps[currentStep - 1]?.title}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {draftSavedAt && (
-              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-widest text-emerald-600">
-                <Check className="h-3 w-3" />
+              <span className="inline-flex items-center gap-1 text-xs uppercase font-bold tracking-widest text-emerald-600">
+                <Check className="h-3 w-3 shrink-0" />
                 Rascunho salvo {draftSavedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
               </span>
             )}
@@ -792,10 +792,12 @@ export default function SubmissionForm() {
 
               <Accordion type="single" collapsible className="w-full">
                 <AccordionItem value="extras" className="border rounded-2xl px-4 bg-muted/20">
-                  <AccordionTrigger className="hover:no-underline font-semibold">
-                    Complementos opcionais
-                    <span className="ml-2 text-xs font-normal text-muted-foreground">
-                      título, término, flyer e descrição
+                  <AccordionTrigger className="gap-2 text-left font-semibold hover:no-underline">
+                    <span className="min-w-0">
+                      <span className="block">Complementos opcionais</span>
+                      <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                        título, término, flyer e descrição
+                      </span>
                     </span>
                   </AccordionTrigger>
                   <AccordionContent className="pt-2 pb-6 space-y-6">
@@ -827,17 +829,17 @@ export default function SubmissionForm() {
               <div className="border-2 border-primary/20 rounded-2xl bg-card shadow-sm overflow-hidden relative">
                 <div className="bg-muted/30 px-4 py-3 border-b border-primary/10 flex items-center flex-wrap gap-2 justify-between">
                   <h3 className="font-bold flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
                     Quadro de Conferência
                   </h3>
-                  <div className="flex gap-2 text-[10px] uppercase font-bold tracking-widest items-center">
+                  <div className="flex flex-wrap gap-2 text-xs uppercase font-bold tracking-wide items-center">
                     <span className="text-muted-foreground">Status:</span>
-                    <span className="bg-amber-500/10 text-amber-600 dark:text-amber-500 px-2 py-1 rounded-full border border-amber-500/20 flex items-center gap-1">
-                      <Clock className="h-3 w-3" /> Em Análise (Aguardando Curadoria)
+                    <span className="bg-amber-500/10 text-amber-900 px-2 py-1 rounded-xl border border-amber-500/20 flex items-center gap-1">
+                      <Clock className="h-3 w-3 shrink-0" /> Em Análise (Aguardando Curadoria)
                     </span>
                   </div>
                 </div>
-                <div className="p-4 space-y-4 opacity-90 pointer-events-none grayscale-[20%]">
+                <div className="p-4 space-y-4 pointer-events-none">
                   <Step1Summary form={form} onEdit={() => {}} />
                 </div>
                 <div className="bg-amber-500/5 px-4 py-3 border-t border-amber-500/10 text-xs text-amber-900 dark:text-amber-200 font-medium z-20 relative">
@@ -924,10 +926,10 @@ export default function SubmissionForm() {
             </div>
           )}
 
-          <div className="flex justify-between items-center pt-8 border-t">
+          <div className="flex flex-wrap justify-between items-center gap-3 pt-8 border-t">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               onClick={() => { setCurrentStep(prev => Math.max(prev - 1, 1)); window.scrollTo(0, 0); }}
               disabled={currentStep === 1}
               className="gap-2"
@@ -936,11 +938,11 @@ export default function SubmissionForm() {
             </Button>
 
             {currentStep < steps.length ? (
-              <Button type="button" onClick={nextStep} className="gap-2 h-12 px-6 font-bold">
+              <Button type="button" onClick={nextStep} className="gap-2 min-h-12 h-auto px-4 sm:px-6 font-bold">
                 Continuar <ArrowRight className="h-4 w-4" />
               </Button>
             ) : (
-              <Button type="submit" disabled={submitting} className="gap-2 h-12 px-6 gradient-sunset font-bold">
+              <Button type="submit" disabled={submitting} className="gap-2 min-h-12 h-auto px-4 sm:px-6 font-bold">
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 Publicar evento
               </Button>

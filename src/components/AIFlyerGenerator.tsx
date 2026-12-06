@@ -185,19 +185,20 @@ export function AIFlyerGenerator({ initialData, onFlyerGenerated }: AIFlyerGener
               ✨ Preview flyer
             </Badge>
           </div>
-          <div className="flex gap-2 bg-muted/30 p-1 rounded-full overflow-hidden">
+          <div className="flex flex-wrap gap-2 rounded-xl bg-muted/30 p-1">
             {(Object.keys(FLYER_FORMATS) as FlyerFormat[]).map((f) => {
               const FIcon = FLYER_FORMATS[f].icon;
               return (
-                <Button 
+                <Button
                   key={f}
-                  variant={format === f ? "default" : "ghost"} 
-                  size="sm" 
+                  type="button"
+                  variant={format === f ? "default" : "outline"}
+                  size="sm"
                   onClick={() => setFormat(f)}
-                  className="flex-1 rounded-full h-9 gap-2 transition-all"
+                  className="flex-1 rounded-xl h-auto min-h-9 py-2 whitespace-normal transition-colors"
                 >
                   <FIcon className="h-4 w-4" />
-                  <span className="hidden sm:inline">{FLYER_FORMATS[f].label.split(' ')[0]}</span>
+                  <span>{FLYER_FORMATS[f].label.split(' ')[0]}</span>
                 </Button>
               );
             })}
@@ -228,65 +229,50 @@ export function AIFlyerGenerator({ initialData, onFlyerGenerated }: AIFlyerGener
               </div>
             )}
 
-            {/* Content Layer */}
+            {/* Keep the design legible even when a background photo has bright or dark areas. */}
+            <div className={cn("absolute inset-0", template === 'samba' ? "bg-orange-50/85" : "bg-black/60")} />
             <div className={cn(
-              "relative z-10 flex flex-col h-full p-8 sm:p-12 text-center",
-              layout === 'bottom' ? "justify-end pb-16" : "justify-between items-center"
+              "relative z-10 flex min-h-full flex-col gap-2 p-3 text-center sm:gap-4 sm:p-6",
+              template === 'samba' ? "text-orange-950" : "text-white",
+              layout === 'bottom' ? "justify-end" : "justify-between items-center"
             )}>
-              {/* Top: Category/Badge */}
-              <div className={cn("mb-4", layout === 'bottom' && "hidden")}>
-                <div className={cn(
-                  "inline-block px-4 py-1.5 rounded-full border text-[10px] sm:text-xs font-black uppercase tracking-[0.3em]",
-                  "border-current/20 bg-white/5 backdrop-blur-sm"
-                )} style={{ color: accentColor }}>
+              <div className={cn(layout === 'bottom' && "hidden")}>
+                <div className="inline-block rounded-full border border-current px-2 py-1 text-xs font-black uppercase tracking-wide">
                   {template} Event
                 </div>
               </div>
 
-              {/* Center/Bottom: Title & Artist */}
-              <div className={cn(
-                "space-y-4 sm:space-y-6",
-                layout === 'bottom' && "text-left items-start mb-8"
-              )}>
-                <h2 className={cn(
-                  "font-black tracking-tightest leading-[0.85] uppercase",
-                  format === "feed" ? "text-5xl sm:text-7xl" : format === "story" ? "text-4xl sm:text-6xl" : "text-5xl sm:text-6xl"
-                )} style={{ color: template === 'samba' ? '#ea580c' : 'white' }}>
+              <div className={cn("min-w-0 max-w-full space-y-2", layout === 'bottom' && "text-left")}>
+                <h2 className="break-words text-2xl font-black uppercase leading-tight sm:text-4xl">
                   {data.title || "AgendIlha"}
                 </h2>
-                
                 <div className={cn(
-                  "flex items-center gap-3",
+                  "flex items-center gap-2",
                   layout === 'center' ? "justify-center" : "justify-start"
                 )}>
-                  {layout === 'center' && <div className="h-[2px] w-8 sm:w-12 bg-current opacity-30" style={{ backgroundColor: accentColor }} />}
-                  <p className="font-bold uppercase tracking-widest text-sm sm:text-xl" style={{ color: accentColor }}>
+                  {layout === 'center' && <div className="h-0.5 w-4 shrink-0" style={{ backgroundColor: accentColor }} />}
+                  <p className="min-w-0 break-words text-sm font-bold uppercase">
                     {data.artist || "Convidados Especiais"}
                   </p>
-                  {layout === 'center' && <div className="h-[2px] w-8 sm:w-12 bg-current opacity-30" style={{ backgroundColor: accentColor }} />}
+                  {layout === 'center' && <div className="h-0.5 w-4 shrink-0" style={{ backgroundColor: accentColor }} />}
                 </div>
               </div>
 
-              {/* Footer: Date & Location */}
-              <div className={cn(
-                "w-full space-y-6",
-                layout === 'bottom' && "text-left"
-              )}>
-                <div className="flex flex-col gap-1 sm:gap-2">
-                  <p className="text-white text-base sm:text-2xl font-black uppercase tracking-[0.2em]">
+              <div className={cn("w-full space-y-2", layout === 'bottom' && "text-left")}>
+                <div className="space-y-1">
+                  <p className="text-sm font-black uppercase tracking-wide sm:text-lg">
                     {data.date} • {data.time}
                   </p>
                   <div className={cn(
-                    "flex items-center gap-2 text-white/70 text-xs sm:text-sm font-medium",
+                    "flex flex-wrap items-center gap-x-2 text-xs font-medium",
                     layout === 'center' ? "justify-center" : "justify-start"
                   )}>
-                    <span className="uppercase">{data.location}</span>
-                    <span className="opacity-30">|</span>
-                    <span className="uppercase">{data.neighborhood}</span>
+                    <span className="max-w-full break-words uppercase">{data.location}</span>
+                    <span>|</span>
+                    <span className="max-w-full break-words uppercase">{data.neighborhood}</span>
                   </div>
                 </div>
-                
-                <div className="pt-4 border-t border-white/10 flex justify-between items-center text-[8px] sm:text-[10px] font-bold text-white/40 tracking-widest uppercase">
+                <div className="flex flex-wrap justify-between gap-x-2 border-t border-current pt-2 text-xs font-bold uppercase">
                   <span>@coeaboa</span>
                   <span>#agendilha</span>
                   <span>Ilha do Governador</span>
@@ -362,23 +348,25 @@ export function AIFlyerGenerator({ initialData, onFlyerGenerated }: AIFlyerGener
           </div>
 
           <div className="pt-6 border-t border-border flex flex-col gap-3">
-            <div className="grid grid-cols-2 gap-3">
-              <Button 
-                onClick={handleDownload} 
-                variant="outline" 
-                className="h-12 rounded-xl font-bold uppercase tracking-widest text-xs"
+            <div className="flex flex-wrap gap-3">
+              <Button
+                type="button"
+                onClick={handleDownload}
+                variant="outline"
+                className="min-h-12 h-auto flex-1 rounded-xl px-3 font-bold uppercase tracking-wide text-xs"
               >
-                <Download className="mr-2 h-4 w-4" /> Baixar
+                <Download className="h-4 w-4" /> Baixar
               </Button>
-              <Button 
-                onClick={generateAllFormats} 
+              <Button
+                type="button"
+                onClick={generateAllFormats}
                 disabled={isGenerating}
-                className="h-12 rounded-xl gradient-sunset font-black uppercase tracking-widest text-xs shadow-lg"
+                className="min-h-12 h-auto flex-1 rounded-xl px-3 font-black uppercase tracking-wide text-xs shadow-lg"
               >
                 {isGenerating ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <Check className="mr-2 h-4 w-4" />
+                  <Check className="h-4 w-4" />
                 )}
                 Finalizar
               </Button>

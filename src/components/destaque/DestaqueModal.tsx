@@ -86,7 +86,7 @@ export function DestaqueModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90dvh] flex flex-col rounded-2xl">
+      <DialogContent className="event-highlight-dialog max-w-lg max-h-[90dvh] flex flex-col rounded-2xl">
         <DialogHeader>
           <div className="h-11 w-11 rounded-full bg-primary/10 flex items-center justify-center mb-1">
             <Sparkles className="h-5 w-5 text-primary" />
@@ -152,14 +152,14 @@ export function DestaqueModal({
           </div>
         )}
 
-        <DialogFooter className="gap-2 sm:gap-3">
-          <Button variant="ghost" onClick={() => onOpenChange(false)} className="font-medium">
+        <DialogFooter className="gap-2 sm:flex-wrap sm:gap-3">
+          <Button variant="ghost" onClick={() => onOpenChange(false)} className="event-highlight-cancel font-medium">
             Agora não
           </Button>
           <Button
             onClick={contratar}
             disabled={!chosen}
-            className="font-bold bg-gradient-to-r from-purple-600 via-fuchsia-500 to-amber-400 text-white hover:opacity-90"
+            className="event-highlight-confirm font-bold bg-gradient-to-r from-purple-600 via-fuchsia-500 to-amber-400 text-white hover:opacity-90"
           >
             <Star className="h-4 w-4 mr-2" />
             {cta}

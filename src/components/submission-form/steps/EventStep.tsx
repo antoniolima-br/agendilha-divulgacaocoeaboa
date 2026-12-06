@@ -77,7 +77,7 @@ export function EventStep({ form, section = "all" }: { form: UseFormReturn<any>;
                     </Button>
                   </FormControl>
                 </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
+                <PopoverContent className="submit-event-calendar w-auto p-0" align="start">
                   <Calendar
                     mode="single"
                     selected={selected}

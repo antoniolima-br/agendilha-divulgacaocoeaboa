@@ -25,8 +25,8 @@ export function MediaStep({ form, imageSource, setImageSource, eventImage, setEv
   return (
     <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <div className="space-y-2">
-        <h2 className="text-xl font-bold text-primary flex items-center gap-2">
-          <ImageIcon className="h-5 w-5" />
+        <h2 className="text-xl font-bold text-primary flex flex-wrap items-center gap-2">
+          <ImageIcon className="h-5 w-5 shrink-0" />
           Flyer ou Banner do Evento <span className="text-xs font-normal text-muted-foreground">(opcional)</span>
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -38,26 +38,26 @@ export function MediaStep({ form, imageSource, setImageSource, eventImage, setEv
         <Button
           type="button"
           variant={imageSource === "upload" ? "default" : "outline"}
-          className="h-20 sm:h-24 flex flex-col gap-2 transition-all"
+          className="h-auto min-h-20 sm:min-h-24 flex flex-col gap-2 whitespace-normal py-3 transition-all"
           onClick={() => setImageSource("upload")}
         >
           <ImageIcon className="h-6 w-6" />
           <div className="text-center">
             <div className="font-bold">Já tenho a arte</div>
-            <div className="text-[10px] opacity-70">Fazer upload do flyer</div>
+            <div className="text-xs">Fazer upload do flyer</div>
           </div>
         </Button>
 
         <Button
           type="button"
           variant={imageSource === "ai" ? "default" : "outline"}
-          className="h-20 sm:h-24 flex flex-col gap-2 relative transition-all"
+          className="h-auto min-h-20 sm:min-h-24 flex flex-col gap-2 whitespace-normal py-3 transition-all"
           onClick={() => setImageSource("ai")}
         >
-          <ImageIcon className="h-6 w-6 text-primary" />
+          <ImageIcon className="h-6 w-6" />
           <div className="text-center">
             <div className="font-bold">Gerar flyer padrão</div>
-            <div className="text-[10px] opacity-70 font-medium">Cria a arte oficial do evento</div>
+            <div className="text-xs font-medium">Cria a arte oficial do evento</div>
           </div>
         </Button>
       </div>
@@ -78,7 +78,7 @@ export function MediaStep({ form, imageSource, setImageSource, eventImage, setEv
           <Suspense fallback={
             <div className="h-40 flex flex-col items-center justify-center gap-3 bg-muted/20 rounded-3xl border-2 border-dashed border-primary/20">
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
-              <p className="text-sm font-bold text-primary/60 uppercase tracking-widest">Carregando...</p>
+              <p className="text-sm font-bold text-primary uppercase tracking-widest">Carregando...</p>
             </div>
           }>
             <AIFlyerGenerator
