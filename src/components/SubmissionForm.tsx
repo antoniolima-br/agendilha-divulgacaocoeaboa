@@ -942,9 +942,13 @@ export default function SubmissionForm() {
                 Continuar <ArrowRight className="h-4 w-4" />
               </Button>
             ) : (
-              <Button type="submit" disabled={submitting} className="gap-2 min-h-12 h-auto px-4 sm:px-6 font-bold">
+              <Button
+                type="submit"
+                disabled={submitting}
+                className="gap-2 min-h-12 h-auto px-4 sm:px-6 font-bold bg-amber-300 text-black hover:bg-amber-400 disabled:bg-amber-200 disabled:opacity-100"
+              >
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                Publicar evento
+                Enviar
               </Button>
             )}
           </div>
