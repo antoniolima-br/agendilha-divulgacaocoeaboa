@@ -944,12 +944,13 @@ export default function SubmissionForm() {
             ) : (
               <Button
                 type="submit"
+                variant={null}
                 disabled={submitting}
-                className="gap-2 min-h-12 h-auto px-4 sm:px-6 font-bold bg-amber-300 hover:bg-amber-400 disabled:bg-amber-200 disabled:opacity-100"
-                style={{ color: "#000" }}
+                className="gap-2 min-h-12 h-auto px-4 sm:px-6 font-semibold bg-amber-300 enabled:hover:bg-amber-400 disabled:bg-amber-200 disabled:opacity-100"
+                style={{ color: "#0B1020" }}
               >
-                {submitting ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Send aria-hidden="true" className="h-4 w-4" />}
-                <span className="submit-event-send-label">Enviar</span>
+                {submitting ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" stroke="currentColor" /> : <Send aria-hidden="true" className="h-4 w-4" stroke="currentColor" />}
+                <span>Enviar</span>
               </Button>
             )}
           </div>

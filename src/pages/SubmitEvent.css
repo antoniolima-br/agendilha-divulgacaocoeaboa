@@ -1,7 +1,6 @@
 /* Radix mounts the form's dialogs and select menus in portals, outside the route. */
 :is(.submit-event-surface, body:has(.submit-event-surface) :is([role="dialog"], [role="alertdialog"], [role="listbox"])) {
   --primary-foreground: 0 0% 100%;
-  --submit-event-send-foreground: #1a1a1a;
   --muted-foreground: 30 24% 32%;
   --input: 30 24% 42%;
   --ring: 24 14% 10%;
@@ -170,10 +169,6 @@
     font-size: 0.75rem;
     line-height: 1rem;
   }
-}
-
-.submit-event-surface button[type="submit"] > .submit-event-send-label {
-  color: var(--submit-event-send-foreground);
 }
 
 .submit-event-surface button[aria-pressed]:not([role]) {
