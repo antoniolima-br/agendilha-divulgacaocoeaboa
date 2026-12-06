@@ -949,7 +949,7 @@ export default function SubmissionForm() {
                 style={{ color: "#000" }}
               >
                 {submitting ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Send aria-hidden="true" className="h-4 w-4" />}
-                <span>Enviar</span>
+                <span className="submit-event-send-label">Enviar</span>
               </Button>
             )}
           </div>
