@@ -3,6 +3,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { ROUTES } from "@/routes/config";
 import { useMarketingAccess } from "@/data/marketingDispatch";
+import { MarketingResults } from "@/components/marketing/MarketingResults";
 import { useAppPermissions as usePermissions } from "@/hooks/usePermissions";
 import { useSubmissions as useSubmissionsQuery } from "@/data";
 import { Button } from "@/components/ui/button";
@@ -340,6 +341,7 @@ export default function Eventos() {
         </TabsContent>
 
         <TabsContent value="marketing" className="space-y-6">
+          {canAccessMarketing && <MarketingResults key={user.id} accountId={user.id} />}
           {canAccessMarketing && <Card>
             <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
               <div className="space-y-1">

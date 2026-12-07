@@ -10,6 +10,7 @@ import { SectionHeader } from "@/components/ui/SectionHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DispatchDetail, dispatchDate } from "@/components/marketing/DispatchDetail";
 import { DispatchEditor } from "@/components/marketing/DispatchEditor";
+import { MarketingResults } from "@/components/marketing/MarketingResults";
 import { VipAudience } from "@/components/marketing/VipAudience";
 import { channelLabels, marketingRpc, statusLabels, type Workspace } from "@/data/marketingDispatch";
 import { ROUTES } from "@/routes/config";
@@ -22,10 +23,12 @@ export default function MarketingDispatch() {
 function WorkspacePanel({ accountId }: { accountId: string }) {
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const activeTab = params.get("aba") === "disparos" ? "dispatch" : "vip";
+  const requestedTab = params.get("aba");
+  const activeTab = requestedTab === "disparos" ? "dispatch" : requestedTab === "resultados" ? "results" : "vip";
   const setActiveTab = (tab: string) => setParams(previous => {
     const next = new URLSearchParams(previous);
     if (tab === "dispatch") next.set("aba", "disparos");
+    else if (tab === "results") next.set("aba", "resultados");
     else next.delete("aba");
     return next;
   }, { replace: true });
@@ -50,8 +53,9 @@ function WorkspacePanel({ accountId }: { accountId: string }) {
       <Button size="sm" variant="outline" asChild><Link to={ROUTES.ADMIN_EVENTS}>Gerenciar eventos</Link></Button>
     </div>
     <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-      <TabsList><TabsTrigger value="vip">Base VIP</TabsTrigger><TabsTrigger value="dispatch">Disparos e envios</TabsTrigger></TabsList>
+      <TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="vip">Base VIP</TabsTrigger><TabsTrigger value="dispatch">Disparos e envios</TabsTrigger><TabsTrigger value="results">Resultados</TabsTrigger></TabsList>
       <TabsContent value="vip"><VipAudience segments={segments} accountId={accountId} /></TabsContent>
+      <TabsContent value="results"><MarketingResults key={accountId} accountId={accountId} initialView="results" /></TabsContent>
       <TabsContent value="dispatch" className="space-y-4">
         <p className="rounded-xl border bg-muted/30 p-3 text-sm text-muted-foreground">O horário agendado libera a fila para envio manual, um contato por vez. No WhatsApp, só entram na fila contatos que autorizaram esse canal. O envio automático depende de uma integração com os provedores de e-mail e WhatsApp.</p>
         <div className="flex flex-wrap gap-2">
