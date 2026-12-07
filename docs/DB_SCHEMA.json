@@ -56,6 +56,30 @@
       "argumentos": ""
     },
     {
+      "nome": "ad_has_highlight_debit",
+      "retorno": "boolean",
+      "definicao": "CREATE OR REPLACE FUNCTION public.ad_has_highlight_debit(p_ad uuid, p_cycle integer)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  SELECT EXISTS (SELECT 1 FROM public.promoter_credit_ledger l WHERE l.kind='spend' AND l.item_type='anuncio' AND l.item_id=p_ad AND l.review_cycle=p_cycle);\n$function$\n",
+      "argumentos": "p_ad uuid, p_cycle integer"
+    },
+    {
+      "nome": "ad_highlight_credit_packages",
+      "retorno": "TABLE(id uuid, name text, price_cents integer, credit_cents integer, bonus_cents integer, bonus_days integer)",
+      "definicao": "CREATE OR REPLACE FUNCTION public.ad_highlight_credit_packages()\n RETURNS TABLE(id uuid, name text, price_cents integer, credit_cents integer, bonus_cents integer, bonus_days integer)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT p.id,p.name,p.price_cents,p.price_cents,round(p.price_cents::numeric/10)::integer,30 FROM public.credit_packages p\n WHERE auth.uid() IS NOT NULL AND p.is_active AND p.price_cents>0 ORDER BY p.price_cents,p.id;\n$function$\n",
+      "argumentos": ""
+    },
+    {
+      "nome": "ad_is_public",
+      "retorno": "boolean",
+      "definicao": "CREATE OR REPLACE FUNCTION public.ad_is_public(p_status text, p_stage text, p_decision text, p_plan uuid, p_ad uuid, p_cycle integer)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  SELECT coalesce(p_status='publicado' AND p_stage='publicado' AND p_decision='aprovado' AND (p_plan IS NULL OR public.ad_has_highlight_debit(p_ad,p_cycle)),false);\n$function$\n",
+      "argumentos": "p_status text, p_stage text, p_decision text, p_plan uuid, p_ad uuid, p_cycle integer"
+    },
+    {
+      "nome": "ad_photo_can_read",
+      "retorno": "boolean",
+      "definicao": "CREATE OR REPLACE FUNCTION public.ad_photo_can_read(p_path text)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT (auth.uid() IS NOT NULL AND split_part(p_path,'/',1)=auth.uid()::text)\n OR EXISTS (SELECT 1 FROM public.ads a WHERE a.photos @> ARRAY[p_path] AND a.workflow_stage <> 'aguardando_saldo'\n  AND (public.ad_is_public(a.status,a.workflow_stage,a.curation_decision,a.highlight_plan_id,a.id,a.review_cycle) OR public.can_moderate_ads()));\n$function$\n",
+      "argumentos": "p_path text"
+    },
+    {
       "nome": "admin_access_history",
       "retorno": "jsonb",
       "definicao": "CREATE OR REPLACE FUNCTION public.admin_access_history(p_user uuid DEFAULT NULL::uuid, p_kind text DEFAULT 'login'::text)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$ BEGIN IF NOT (public.is_master(auth.uid()) OR public.has_role(auth.uid(),'senior')) THEN RAISE EXCEPTION 'Acesso não autorizado' USING ERRCODE='42501'; END IF; IF p_kind NOT IN ('login','permission') THEN RAISE EXCEPTION 'Tipo inválido'; END IF; IF p_kind='login' THEN RETURN (SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) FROM (SELECT l.id,p.responsible_name name,l.event,l.detail->>'method' method,l.created_at,NULL::text actor,NULL::jsonb previous_value,NULL::jsonb new_value,NULL::text ip_address FROM public.auth_access_log l LEFT JOIN public.profiles p ON p.user_id=l.user_id WHERE l.event IN ('LOGIN_ATTEMPT','LOGIN_SUCCESS','LOGIN_FAILED') AND (p_user IS NULL OR l.user_id=p_user) ORDER BY l.created_at DESC LIMIT 200)t); ELSE RETURN (SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) FROM (SELECT a.id,coalesce(p.responsible_name,a.previous_value->>'name') name,a.action event,NULL::text method,a.created_at,actor.responsible_name actor,a.previous_value,a.new_value,a.ip_address FROM public.audit_logs a LEFT JOIN public.profiles p ON p.user_id::text=a.resource_id LEFT JOIN public.profiles actor ON actor.user_id=a.actor_id WHERE a.resource_type IN ('admin_permissions','admin_account') AND (p_user IS NULL OR a.resource_id=p_user::text) ORDER BY a.created_at DESC LIMIT 200)t); END IF; END $function$\n",
@@ -94,7 +118,7 @@
     {
       "nome": "ads_guard_moderation_fields",
       "retorno": "trigger",
-      "definicao": "CREATE OR REPLACE FUNCTION public.ads_guard_moderation_fields()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n IF current_setting('app.ad_workflow_maintenance',true)='yes' THEN RETURN NEW; END IF;\n IF TG_OP='UPDATE' AND public.owner_ad_resubmit_allowed(OLD.id,OLD.user_id,OLD.status,OLD.published_at)\n  AND NEW.user_id=OLD.user_id AND NEW.status IN ('pendente','recusado') AND NEW.published_at IS NULL\n  AND NEW.is_highlight=false AND NEW.highlight_until IS NULL THEN RETURN NEW; END IF;\n IF current_setting('app.curation_ad_decision',true)='yes' AND OLD.workflow_stage='aguardando_curadoria'\n  AND public.can_release_ads(auth.uid()) THEN RETURN NEW; END IF;\n IF current_setting('app.ad_plan_request',true)='on' THEN RETURN NEW; END IF;\n NEW.status:=OLD.status; NEW.rejection_reason:=OLD.rejection_reason; NEW.is_highlight:=OLD.is_highlight;\n NEW.highlight_plan_id:=OLD.highlight_plan_id; NEW.highlight_until:=OLD.highlight_until;\n NEW.views_count:=OLD.views_count; NEW.published_at:=OLD.published_at;\n RETURN NEW;\nEND $function$\n",
+      "definicao": "CREATE OR REPLACE FUNCTION public.ads_guard_moderation_fields()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\n  IF TG_OP='INSERT' OR NEW.photos IS DISTINCT FROM OLD.photos THEN\n    IF EXISTS (SELECT 1 FROM unnest(NEW.photos) p(path) WHERE p.path IS NULL OR split_part(p.path,'/',1)<>NEW.user_id::text) THEN\n      RAISE EXCEPTION 'A foto precisa pertencer ao autor do anúncio' USING ERRCODE='42501';\n    END IF;\n  END IF;\n  IF TG_OP='UPDATE' THEN\n    IF current_user IN ('anon','authenticated') AND (to_jsonb(NEW)-ARRAY['title','description','category','price_cents','contact_whatsapp','city','neighborhood','photos','ad_type','event_date'])\n      IS DISTINCT FROM (to_jsonb(OLD)-ARRAY['title','description','category','price_cents','contact_whatsapp','city','neighborhood','photos','ad_type','event_date']) THEN\n      RAISE EXCEPTION 'Campos de moderação são protegidos' USING ERRCODE='42501';\n    END IF;\n    -- A baixa/cancelamento financeiro legado continua registrando seu próprio estado, sem retirar ou republicar anúncios.\n    IF auth.uid() IS NOT NULL AND current_user NOT IN ('anon','authenticated') AND public.can_write_finance(auth.uid())\n      AND coalesce(current_setting('app.curation_ad_decision',true),'')<>'yes'\n      AND coalesce(current_setting('app.ad_workflow_maintenance',true),'')<>'yes'\n      AND NOT public.owner_ad_resubmit_allowed(OLD.id,OLD.user_id,OLD.status,OLD.published_at)\n      AND NEW.status='pendente' AND NOT NEW.is_highlight\n      AND (to_jsonb(NEW)-ARRAY['status','is_highlight'])=(to_jsonb(OLD)-ARRAY['status','is_highlight']) THEN\n      RETURN NULL;\n    END IF;\n  END IF;\n  RETURN NEW;\nEND $function$\n",
       "argumentos": ""
     },
     {
@@ -168,6 +192,12 @@
       "retorno": "boolean",
       "definicao": "CREATE OR REPLACE FUNCTION public.can_manage_all_events(p_user uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n SELECT p_user IS NOT NULL AND public.may_inspect_account_access(p_user)\n AND EXISTS(SELECT 1 FROM public.user_roles WHERE user_id=p_user AND role::text IN ('master','desenvolvimento'));\n$function$\n",
       "argumentos": "p_user uuid"
+    },
+    {
+      "nome": "can_moderate_ads",
+      "retorno": "boolean",
+      "definicao": "CREATE OR REPLACE FUNCTION public.can_moderate_ads()\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  SELECT coalesce(public.is_master(auth.uid()), false)\n     OR EXISTS (SELECT 1 FROM public.user_roles r WHERE r.user_id = auth.uid() AND r.role::text IN ('senior','curadoria'))\n     OR EXISTS (SELECT 1 FROM public.app_user_roles ur JOIN public.app_roles r ON r.id = ur.role_id\n                WHERE ur.user_id = auth.uid() AND r.name = 'curadoria')\n$function$\n",
+      "argumentos": ""
     },
     {
       "nome": "can_read_finance",
@@ -376,7 +406,7 @@
     {
       "nome": "curation_ad_queue",
       "retorno": "jsonb",
-      "definicao": "CREATE OR REPLACE FUNCTION public.curation_ad_queue()\n RETURNS jsonb\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n SELECT coalesce(jsonb_agg(jsonb_build_object(\n  'id',a.id,'user_id',a.user_id,'responsible_name',p.responsible_name,'title',a.title,'description',a.description,\n  'category',a.category,'photos',a.photos,'status',a.status,'workflow_stage',a.workflow_stage,\n  'highlight_plan_id',a.highlight_plan_id,'highlight_label',sp.highlight_label,'debit_cents',coalesce(-sp.amount_cents,0),\n  'balance_before_cents',sp.balance_before_cents,'balance_after_cents',sp.balance_after_cents,'debit_created_at',sp.created_at,\n  'review_cycle',a.review_cycle,'curation_decision',a.curation_decision,'curation_note',a.curation_note,\n  'curation_decided_at',a.curation_decided_at,'created_at',a.created_at\n ) ORDER BY a.created_at),'[]'::jsonb)\n FROM public.ads a\n LEFT JOIN public.profiles p ON p.id=a.user_id\n LEFT JOIN public.promoter_credit_ledger sp ON sp.kind='spend' AND sp.item_type='anuncio' AND sp.item_id=a.id AND sp.review_cycle=a.review_cycle\n WHERE a.workflow_stage IN ('aguardando_curadoria','aguardando_ajustes','publicado')\n  AND (a.highlight_plan_id IS NULL OR sp.id IS NOT NULL)\n  AND public.can_release_ads((select auth.uid()))\n$function$\n",
+      "definicao": "CREATE OR REPLACE FUNCTION public.curation_ad_queue()\n RETURNS jsonb\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT coalesce(jsonb_agg(jsonb_build_object(\n  'id',a.id,'user_id',a.user_id,'responsible_name',p.responsible_name,'title',a.title,'description',a.description,\n  'category',a.category,'photos',a.photos,'status',a.status,'workflow_stage',a.workflow_stage,\n  'highlight_plan_id',a.highlight_plan_id,'highlight_label',sp.highlight_label,'debit_cents',coalesce(-sp.amount_cents,0),\n  'balance_before_cents',sp.balance_before_cents,'balance_after_cents',sp.balance_after_cents,'debit_created_at',sp.created_at,\n  'review_cycle',a.review_cycle,'curation_decision',a.curation_decision,'curation_note',a.curation_note,\n  'curation_decided_at',a.curation_decided_at,'created_at',a.created_at) ORDER BY a.created_at),'[]'::jsonb)\n FROM public.ads a LEFT JOIN public.profiles p ON p.id=a.user_id\n LEFT JOIN public.promoter_credit_ledger sp ON sp.kind='spend' AND sp.item_type='anuncio' AND sp.item_id=a.id AND sp.review_cycle=a.review_cycle\n WHERE public.can_moderate_ads() AND a.workflow_stage IN ('aguardando_curadoria','aguardando_ajustes','publicado') AND (a.highlight_plan_id IS NULL OR sp.id IS NOT NULL);\n$function$\n",
       "argumentos": ""
     },
     {
@@ -394,7 +424,7 @@
     {
       "nome": "curation_decide_ad",
       "retorno": "jsonb",
-      "definicao": "CREATE OR REPLACE FUNCTION public.curation_decide_ad(p_ad uuid, p_action text, p_note text DEFAULT NULL::text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE a public.ads; target text; stage text; days integer; refunded integer:=0; spend record; debit_cents integer; debit_before integer; debit_after integer;\nBEGIN\n IF auth.uid() IS NULL OR NOT public.can_release_ads(auth.uid()) THEN\n  RAISE EXCEPTION 'Somente Curadoria, Administrador Sênior ou Master pode analisar e liberar anúncios' USING ERRCODE='42501';\n END IF;\n IF p_action NOT IN ('approve','reject','adjust') THEN RAISE EXCEPTION 'Ação inválida'; END IF;\n IF p_action IN ('reject','adjust') AND length(btrim(coalesce(p_note,'')))<3 THEN RAISE EXCEPTION 'Escreva observações para o divulgador'; END IF;\n SELECT * INTO a FROM public.ads WHERE id=p_ad FOR UPDATE;\n IF NOT FOUND OR a.workflow_stage<>'aguardando_curadoria' OR a.status<>'pendente' THEN\n  RAISE EXCEPTION 'Anúncio fora da fila da Curadoria' USING ERRCODE='42501';\n END IF;\n IF a.highlight_plan_id IS NOT NULL THEN\n  SELECT -amount_cents,balance_before_cents,balance_after_cents INTO debit_cents,debit_before,debit_after FROM public.promoter_credit_ledger\n  WHERE kind='spend' AND item_type='anuncio' AND item_id=a.id AND review_cycle=a.review_cycle;\n  IF p_action='approve' AND debit_cents IS NULL THEN RAISE EXCEPTION 'Destaque sem débito de créditos válido' USING ERRCODE='42501'; END IF;\n END IF;\n target:=CASE WHEN p_action='approve' THEN 'publicado' ELSE 'recusado' END;\n stage:=CASE WHEN p_action='approve' THEN 'publicado' ELSE 'aguardando_ajustes' END;\n SELECT duration_days INTO days FROM public.ad_plans WHERE id=a.highlight_plan_id;\n PERFORM set_config('app.curation_ad_decision','yes',true);\n UPDATE public.ads SET status=target,workflow_stage=stage,published_at=CASE WHEN p_action='approve' THEN now() ELSE NULL END,\n  is_highlight=CASE WHEN p_action='approve' AND a.highlight_plan_id IS NOT NULL THEN true ELSE false END,\n  highlight_until=CASE WHEN p_action='approve' AND days IS NOT NULL THEN now()+make_interval(days=>days) WHEN p_action='approve' THEN a.highlight_until ELSE NULL END,\n  curation_decision=CASE WHEN p_action='approve' THEN 'aprovado' WHEN p_action='reject' THEN 'rejeitado' ELSE 'ajustes' END,\n  curation_note=nullif(btrim(coalesce(p_note,'')),''),curation_decided_at=now(),curation_decided_by=auth.uid(),\n  rejection_reason=CASE WHEN p_action='approve' THEN NULL ELSE btrim(p_note) END WHERE id=a.id;\n IF p_action='reject' THEN refunded:=public.refund_rejected_wallet_ad(a.id); END IF;\n INSERT INTO public.ad_review_history(ad_id,actor_id,action,note) VALUES(a.id,auth.uid(),p_action,p_note);\n INSERT INTO public.audit_logs(actor_id,action,resource_type,resource_id,new_value)\n VALUES(auth.uid(),'ad_curation_'||p_action,'ads',a.id::text,jsonb_build_object(\n  'stage',stage,'note',p_note,'review_cycle',a.review_cycle,'debit_cents',coalesce(debit_cents,0),\n  'balance_before_cents',debit_before,'balance_after_cents',debit_after,'refunded_cents',refunded));\n INSERT INTO public.app_notifications(user_id,type,title,body,link,entity_table,entity_id)\n VALUES(a.user_id,'ad_curation_'||p_action,CASE WHEN p_action='approve' THEN 'Anúncio publicado' WHEN p_action='reject' THEN 'Anúncio reprovado' ELSE 'Ajustes solicitados' END,\n  CASE WHEN p_action='approve' THEN 'Seu anúncio \"'||a.title||'\" foi aprovado e publicado.'\n   WHEN p_action='reject' THEN 'Seu anúncio \"'||a.title||'\" foi reprovado. Observação: '||btrim(p_note)||'. Os créditos do destaque foram estornados.'\n   ELSE 'Seu anúncio \"'||a.title||'\" precisa de ajustes. Observação: '||btrim(p_note)||'. O débito será mantido para a nova análise.' END,\n  '/meus-anuncios','ads',a.id);\n RETURN jsonb_build_object('success',true,'id',a.id,'status',target,'workflow_stage',stage,'refunded_cents',refunded);\nEND $function$\n",
+      "definicao": "CREATE OR REPLACE FUNCTION public.curation_decide_ad(p_ad uuid, p_action text, p_note text DEFAULT NULL::text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE mapped text; a public.ads;\nBEGIN\n IF NOT public.can_moderate_ads() THEN RAISE EXCEPTION 'Sem acesso à moderação de anúncios' USING ERRCODE='42501'; END IF;\n mapped:=CASE p_action WHEN 'approve' THEN 'aprovar' WHEN 'reject' THEN 'recusar' WHEN 'adjust' THEN 'pedir_ajustes' ELSE NULL END;\n PERFORM public.moderate_ad(p_ad,mapped,p_note);\n SELECT * INTO a FROM public.ads WHERE id=p_ad;\n RETURN jsonb_build_object('success',true,'id',p_ad,'status',a.status,'workflow_stage',a.workflow_stage);\nEND $function$\n",
       "argumentos": "p_ad uuid, p_action text, p_note text DEFAULT NULL::text"
     },
     {
@@ -614,6 +644,12 @@
       "argumentos": ""
     },
     {
+      "nome": "finance_pending_credit_orders",
+      "retorno": "jsonb",
+      "definicao": "CREATE OR REPLACE FUNCTION public.finance_pending_credit_orders()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n  IF auth.uid() IS NULL OR NOT public.can_write_finance(auth.uid()) THEN\n    RAISE EXCEPTION 'Somente o Financeiro pode conciliar compras' USING ERRCODE='42501';\n  END IF;\n  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'package_name',package_name,'amount_cents',amount_cents,'created_at',created_at,'user_id',user_id) ORDER BY created_at,id),'[]'::jsonb) FROM public.credit_purchase_orders WHERE status='pending');\nEND $function$\n",
+      "argumentos": ""
+    },
+    {
       "nome": "finance_receipt_dashboard",
       "retorno": "jsonb",
       "definicao": "CREATE OR REPLACE FUNCTION public.finance_receipt_dashboard()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE result jsonb; items jsonb; payments jsonb;\nBEGIN\n IF auth.uid() IS NULL OR NOT public.can_read_finance(auth.uid()) THEN RAISE EXCEPTION 'Sem acesso ao Financeiro' USING ERRCODE='42501'; END IF;\n result:=public.finance_dashboard();\n SELECT coalesce(jsonb_agg(e||coalesce((SELECT jsonb_build_object('received_on',p.received_on,'receipt_method',p.receipt_method,'payment_method',p.payment_method) FROM public.payment_records p WHERE p.item_type=e->>'item_type' AND p.item_id=(e->>'item_id')::uuid ORDER BY p.created_at DESC LIMIT 1),'{}'::jsonb)),'[]'::jsonb) INTO items FROM jsonb_array_elements(result->'items') e;\n SELECT coalesce(jsonb_agg(e||coalesce((SELECT jsonb_build_object('received_on',p.received_on,'receipt_method',p.receipt_method,'payment_method',p.payment_method) FROM public.payment_records p WHERE p.id=(e->>'id')::uuid),'{}'::jsonb)),'[]'::jsonb) INTO payments FROM jsonb_array_elements(result->'payments') e;\n RETURN result||jsonb_build_object('items',items,'payments',payments);\nEND $function$\n",
@@ -640,7 +676,7 @@
     {
       "nome": "finance_settle_credit_package",
       "retorno": "jsonb",
-      "definicao": "CREATE OR REPLACE FUNCTION public.finance_settle_credit_package(p_order uuid, p_receipt text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE o public.credit_purchase_orders%ROWTYPE;\nBEGIN\n IF auth.uid() IS NULL OR NOT public.can_write_finance(auth.uid()) THEN RAISE EXCEPTION 'Somente o Financeiro pode dar baixa' USING ERRCODE='42501'; END IF;\n SELECT * INTO o FROM public.credit_purchase_orders WHERE id=p_order FOR UPDATE;\n IF NOT FOUND THEN RAISE EXCEPTION 'Pedido não encontrado'; END IF;\n IF o.status='paid' THEN RETURN jsonb_build_object('success',true,'already_settled',true); END IF;\n IF o.status<>'pending' THEN RAISE EXCEPTION 'Pedido cancelado'; END IF;\n IF nullif(btrim(p_receipt),'') IS NOT NULL AND (p_receipt NOT LIKE 'credit_package/'||o.id::text||'/%' OR NOT EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='payment-receipts' AND name=p_receipt)) THEN RAISE EXCEPTION 'Anexe o comprovante do pagamento'; END IF;\n PERFORM pg_advisory_xact_lock(hashtext('credits:'||o.user_id::text));\n UPDATE public.credit_purchase_orders SET expires_at=CASE WHEN o.validity_days IS NULL THEN NULL ELSE now()+make_interval(days=>o.validity_days) END WHERE id=o.id; INSERT INTO public.payment_records(item_type,item_id,amount_cents,receipt_path,settled_by) VALUES('credit_package',o.id,o.amount_cents,nullif(btrim(p_receipt),''),auth.uid());\n INSERT INTO public.promoter_credit_ledger(user_id,amount_cents,kind,purchase_order_id,note,created_by) VALUES(o.user_id,o.amount_cents,'purchase',o.id,o.package_name,auth.uid()); IF o.bonus_cents>0 THEN INSERT INTO public.promoter_credit_ledger(user_id,amount_cents,kind,purchase_order_id,note,created_by) VALUES(o.user_id,o.bonus_cents,'bonus',o.id,'Bônus de 10% · '||o.package_name,auth.uid()); END IF;\n UPDATE public.credit_purchase_orders SET status='paid',settled_at=now(),settled_by=auth.uid() WHERE id=o.id;\n RETURN jsonb_build_object('success',true,'purchase_cents',o.amount_cents,'bonus_cents',o.bonus_cents);\nEND $function$\n",
+      "definicao": "CREATE OR REPLACE FUNCTION public.finance_settle_credit_package(p_order uuid, p_receipt text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE o public.credit_purchase_orders%ROWTYPE; v_bonus integer; v_settled timestamptz := now();\nBEGIN\n  IF auth.uid() IS NULL OR NOT public.can_write_finance(auth.uid()) THEN\n    RAISE EXCEPTION 'Somente o Financeiro pode dar baixa' USING ERRCODE='42501';\n  END IF;\n  SELECT * INTO o FROM public.credit_purchase_orders WHERE id=p_order FOR UPDATE;\n  IF NOT FOUND THEN RAISE EXCEPTION 'Pedido não encontrado'; END IF;\n  IF o.status='paid' THEN RETURN jsonb_build_object('success',true,'already_settled',true); END IF;\n  IF o.status<>'pending' THEN RAISE EXCEPTION 'Pedido cancelado'; END IF;\n  IF nullif(btrim(p_receipt),'') IS NOT NULL AND (p_receipt NOT LIKE 'credit_package/'||o.id::text||'/%' OR NOT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id='payment-receipts' AND name=p_receipt)) THEN\n    RAISE EXCEPTION 'Anexe o comprovante do pagamento';\n  END IF;\n  PERFORM pg_advisory_xact_lock(hashtext('credits:'||o.user_id::text));\n  v_bonus := round(o.amount_cents::numeric / 10)::integer;\n  UPDATE public.credit_purchase_orders SET expires_at=CASE WHEN o.validity_days IS NULL THEN NULL ELSE v_settled+make_interval(days=>o.validity_days) END WHERE id=o.id;\n  INSERT INTO public.payment_records(item_type,item_id,amount_cents,receipt_path,settled_by) VALUES('credit_package',o.id,o.amount_cents,nullif(btrim(p_receipt),''),auth.uid());\n  INSERT INTO public.promoter_credit_ledger(user_id,amount_cents,kind,purchase_order_id,note,created_by) VALUES(o.user_id,o.amount_cents,'purchase',o.id,o.package_name,auth.uid());\n  -- O gatilho existente da carteira fixa o vencimento do lote em now() + 30 dias.\n  IF v_bonus>0 THEN\n    INSERT INTO public.promoter_credit_ledger(user_id,amount_cents,kind,purchase_order_id,note,created_by) VALUES(o.user_id,v_bonus,'bonus',o.id,'Bônus de 10% · '||o.package_name,auth.uid());\n  END IF;\n  UPDATE public.credit_purchase_orders SET status='paid',settled_at=v_settled,settled_by=auth.uid(),bonus_cents=v_bonus WHERE id=o.id;\n  RETURN jsonb_build_object('success',true,'purchase_cents',o.amount_cents,'bonus_cents',v_bonus);\nEND $function$\n",
       "argumentos": "p_order uuid, p_receipt text"
     },
     {
@@ -716,6 +752,18 @@
       "argumentos": ""
     },
     {
+      "nome": "guard_ad_initial_review",
+      "retorno": "trigger",
+      "definicao": "CREATE OR REPLACE FUNCTION public.guard_ad_initial_review()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n IF auth.role()='service_role' OR (auth.uid() IS NULL AND current_setting('role',true) IN ('none','postgres')) THEN RETURN NEW; END IF;\n IF NEW.status IS DISTINCT FROM 'pendente' OR NEW.published_at IS NOT NULL OR NEW.is_highlight IS TRUE OR NEW.curation_decision IS NOT NULL THEN\n  RAISE EXCEPTION 'Envie o anúncio para análise antes da publicação' USING ERRCODE='42501';\n END IF;\n RETURN NEW;\nEND $function$\n",
+      "argumentos": ""
+    },
+    {
+      "nome": "guard_ad_waiting_balance",
+      "retorno": "trigger",
+      "definicao": "CREATE OR REPLACE FUNCTION public.guard_ad_waiting_balance()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE managed boolean := current_user NOT IN ('authenticated','anon') AND coalesce(current_setting('app.ad_waiting_balance_write',true),'') = 'yes';\nBEGIN\n IF TG_OP = 'INSERT' THEN\n  IF NOT managed AND current_user IN ('authenticated','anon') AND (NEW.ad_type='destaque' OR NEW.workflow_stage='aguardando_saldo' OR NEW.waiting_plan_id IS NOT NULL) THEN\n   RAISE EXCEPTION 'Use o envio de anúncio com destaque' USING ERRCODE='42501';\n  END IF;\n  RETURN NEW;\n END IF;\n IF NOT managed AND NEW.workflow_stage='aguardando_saldo' AND OLD.workflow_stage <> 'aguardando_saldo' THEN\n  RAISE EXCEPTION 'Use o envio de anúncio com destaque' USING ERRCODE='42501';\n END IF;\n IF OLD.workflow_stage='aguardando_saldo' AND NOT managed THEN\n  -- Let the foreign key clear a deleted plan; the retained quote has its own snapshot.\n  IF NEW.highlight_plan_id IS NULL AND OLD.highlight_plan_id IS NOT NULL AND\n    (to_jsonb(NEW)-ARRAY['highlight_plan_id','updated_at']) = (to_jsonb(OLD)-ARRAY['highlight_plan_id','updated_at']) THEN RETURN NEW; END IF;\n  RAISE EXCEPTION 'Use a opção Tentar enviar novamente em Meus anúncios' USING ERRCODE='42501';\n END IF;\n RETURN NEW;\nEND $function$\n",
+      "argumentos": ""
+    },
+    {
       "nome": "guard_approved_event_content",
       "retorno": "trigger",
       "definicao": "CREATE OR REPLACE FUNCTION public.guard_approved_event_content()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n  IF coalesce(auth.role(),'') = 'service_role' OR auth.uid() IS NULL THEN RETURN NEW; END IF;\n  IF OLD.approved_at IS NOT NULL AND NEW.approved_at IS NULL THEN NEW.approved_at := OLD.approved_at; END IF;\n  IF OLD.published_at IS NOT NULL AND NEW.published_at IS NULL THEN NEW.published_at := OLD.published_at; END IF;\n  IF public.can_manage_all_events(auth.uid()) OR public.is_admin_or_master(auth.uid()) THEN RETURN NEW; END IF;\n  IF OLD.approved_at IS NOT NULL OR OLD.published_at IS NOT NULL OR OLD.status IN ('aprovado','approved','publicado','published','divulgado','suspenso','suspended','cancelado') THEN\n    IF ROW(NEW.event_title,NEW.date,NEW.start_time,NEW.end_time,NEW.location,NEW.description,NEW.image_url,NEW.image_url_story,NEW.image_url_whatsapp,NEW.address_street,NEW.address_number,NEW.address_neighborhood,NEW.address_city,NEW.address_state,NEW.address_zip,NEW.category,NEW.video_link,NEW.atrativo_name,NEW.artist_id,NEW.atrativo_id,NEW.estabelecimento_id,NEW.user_id,NEW.deleted_at) IS DISTINCT FROM ROW(OLD.event_title,OLD.date,OLD.start_time,OLD.end_time,OLD.location,OLD.description,OLD.image_url,OLD.image_url_story,OLD.image_url_whatsapp,OLD.address_street,OLD.address_number,OLD.address_neighborhood,OLD.address_city,OLD.address_state,OLD.address_zip,OLD.category,OLD.video_link,OLD.atrativo_name,OLD.artist_id,OLD.atrativo_id,OLD.estabelecimento_id,OLD.user_id,OLD.deleted_at) THEN\n      RAISE EXCEPTION 'Alterações após aprovação são exclusivas da Curadoria.' USING ERRCODE='42501';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND; $function$\n",
@@ -725,6 +773,12 @@
       "nome": "guard_archived_event_payment",
       "retorno": "trigger",
       "definicao": "CREATE OR REPLACE FUNCTION public.guard_archived_event_payment()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$ BEGIN\nIF OLD.item_type='evento' AND (EXISTS(SELECT 1 FROM public.finance_event_archives WHERE item_id=OLD.item_id) OR EXISTS(SELECT 1 FROM public.event_removal_jobs WHERE event_id=OLD.item_id)) THEN RAISE EXCEPTION 'Pagamento de evento excluído deve ser preservado' USING ERRCODE='42501'; END IF;\nRETURN CASE WHEN TG_OP='DELETE' THEN OLD ELSE NEW END; END $function$\n",
+      "argumentos": ""
+    },
+    {
+      "nome": "guard_artist_moderation",
+      "retorno": "trigger",
+      "definicao": "CREATE OR REPLACE FUNCTION public.guard_artist_moderation()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n IF auth.role()='service_role' OR (auth.uid() IS NULL AND current_setting('role',true) IN ('none','postgres')) THEN RETURN NEW; END IF;\n IF auth.uid() IS NOT NULL AND (public.can_curate_content(auth.uid()) OR public.is_admin_or_master(auth.uid())) THEN RETURN NEW; END IF;\n IF TG_OP='INSERT' THEN\n  IF NEW.is_approved IS DISTINCT FROM false OR NEW.is_verified IS DISTINCT FROM false OR NEW.moderation_status IS DISTINCT FROM 'pending' OR NEW.rejection_reason IS NOT NULL THEN\n   RAISE EXCEPTION 'A aprovação do perfil é feita pela equipe' USING ERRCODE='42501';\n  END IF;\n ELSE\n  IF NEW.is_approved IS DISTINCT FROM OLD.is_approved OR NEW.is_verified IS DISTINCT FROM OLD.is_verified OR NEW.moderation_status IS DISTINCT FROM OLD.moderation_status OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason THEN\n   RAISE EXCEPTION 'A aprovação do perfil é feita pela equipe' USING ERRCODE='42501';\n  END IF;\n END IF;\n RETURN NEW;\nEND $function$\n",
       "argumentos": ""
     },
     {
@@ -838,14 +892,14 @@
     {
       "nome": "has_role",
       "retorno": "boolean",
-      "definicao": "CREATE OR REPLACE FUNCTION public.has_role(_user_id uuid, _role app_role)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT public.may_inspect_account_access(_user_id) AND EXISTS (\n    SELECT 1 FROM public.user_roles\n    WHERE user_id = _user_id\n      AND (role = _role OR role = 'master'::public.app_role)\n  );\n$function$\n",
-      "argumentos": "_user_id uuid, _role app_role"
+      "definicao": "CREATE OR REPLACE FUNCTION public.has_role(_user_id uuid, _role text)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT public.may_inspect_account_access(_user_id) AND EXISTS (\n    SELECT 1 FROM public.user_roles\n    WHERE user_id = _user_id\n      AND (role::text = _role OR role::text = 'master')\n  );\n$function$\n",
+      "argumentos": "_user_id uuid, _role text"
     },
     {
       "nome": "has_role",
       "retorno": "boolean",
-      "definicao": "CREATE OR REPLACE FUNCTION public.has_role(_user_id uuid, _role text)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT public.may_inspect_account_access(_user_id) AND EXISTS (\n    SELECT 1 FROM public.user_roles\n    WHERE user_id = _user_id\n      AND (role::text = _role OR role::text = 'master')\n  );\n$function$\n",
-      "argumentos": "_user_id uuid, _role text"
+      "definicao": "CREATE OR REPLACE FUNCTION public.has_role(_user_id uuid, _role app_role)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT public.may_inspect_account_access(_user_id) AND EXISTS (\n    SELECT 1 FROM public.user_roles\n    WHERE user_id = _user_id\n      AND (role = _role OR role = 'master'::public.app_role)\n  );\n$function$\n",
+      "argumentos": "_user_id uuid, _role app_role"
     },
     {
       "nome": "home_free_events",
@@ -874,7 +928,7 @@
     {
       "nome": "initialize_ad_workflow",
       "retorno": "trigger",
-      "definicao": "CREATE OR REPLACE FUNCTION public.initialize_ad_workflow()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n IF current_setting('app.ad_workflow_maintenance',true)='yes' THEN RETURN NEW; END IF;\n IF TG_OP='INSERT' THEN\n  NEW.status:='pendente'; NEW.published_at:=NULL; NEW.workflow_stage:='aguardando_curadoria';\n  NEW.financial_released_at:=NULL; NEW.financial_released_by:=NULL;\n  NEW.curation_decision:=NULL; NEW.curation_note:=NULL; NEW.curation_decided_at:=NULL; NEW.curation_decided_by:=NULL;\n  NEW.review_cycle:=0; NEW.wallet_price_cents:=NULL; NEW.is_highlight:=false; NEW.highlight_until:=NULL;\n ELSE\n  IF current_setting('app.financial_ad_release',true)<>'yes' THEN\n   NEW.financial_released_at:=OLD.financial_released_at; NEW.financial_released_by:=OLD.financial_released_by;\n  END IF;\n  IF current_setting('app.curation_ad_decision',true)<>'yes' THEN\n   NEW.curation_decision:=OLD.curation_decision; NEW.curation_note:=OLD.curation_note;\n   NEW.curation_decided_at:=OLD.curation_decided_at; NEW.curation_decided_by:=OLD.curation_decided_by;\n  END IF;\n  IF current_setting('app.financial_ad_release',true)<>'yes' AND current_setting('app.curation_ad_decision',true)<>'yes'\n   AND current_setting('app.owner_ad_resubmit',true)<>OLD.id::text AND current_setting('app.ad_plan_request',true)<>'on' THEN\n   NEW.workflow_stage:=OLD.workflow_stage; NEW.review_cycle:=OLD.review_cycle; NEW.wallet_price_cents:=OLD.wallet_price_cents;\n  END IF;\n  IF (NEW.status='publicado' OR NEW.published_at IS NOT NULL) AND (OLD.status IS DISTINCT FROM NEW.status OR OLD.published_at IS DISTINCT FROM NEW.published_at) THEN\n   IF current_setting('app.curation_ad_decision',true)<>'yes' OR OLD.workflow_stage<>'aguardando_curadoria'\n    OR NEW.workflow_stage<>'publicado' OR NEW.curation_decision IS DISTINCT FROM 'aprovado' THEN\n    RAISE EXCEPTION 'Publicação exige aprovação da Curadoria' USING ERRCODE='42501';\n   END IF;\n   IF NEW.highlight_plan_id IS NOT NULL AND NOT EXISTS(\n    SELECT 1 FROM public.promoter_credit_ledger l WHERE l.kind='spend' AND l.item_type='anuncio'\n     AND l.item_id=NEW.id AND l.review_cycle=NEW.review_cycle\n   ) THEN RAISE EXCEPTION 'Destaque sem débito de créditos válido' USING ERRCODE='42501'; END IF;\n  END IF;\n END IF;\n RETURN NEW;\nEND $function$\n",
+      "definicao": "CREATE OR REPLACE FUNCTION public.initialize_ad_workflow()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE moderation boolean; resubmit boolean;\nBEGIN\n IF TG_OP='INSERT' THEN\n  NEW.status:='pendente'; NEW.published_at:=NULL; NEW.workflow_stage:='aguardando_curadoria';\n  NEW.financial_released_at:=NULL; NEW.financial_released_by:=NULL;\n  NEW.curation_decision:=NULL; NEW.curation_note:=NULL; NEW.curation_decided_at:=NULL; NEW.curation_decided_by:=NULL;\n  NEW.review_cycle:=0; NEW.wallet_price_cents:=NULL; NEW.is_highlight:=false; NEW.highlight_until:=NULL;\n  NEW.rejection_reason:=NULL; NEW.adjustment_request:=NULL;\n  RETURN NEW;\n END IF;\n moderation:=coalesce(current_setting('app.curation_ad_decision',true),'')='yes' AND public.can_moderate_ads();\n resubmit:=coalesce(public.owner_ad_resubmit_allowed(OLD.id,OLD.user_id,OLD.status,OLD.published_at),false);\n -- A contratação existente pode reenviar o anúncio para análise, mas nunca publicá-lo.\n IF coalesce(current_setting('app.ad_workflow_maintenance',true),'')='yes' AND auth.uid()=OLD.user_id\n   AND NEW.status='pendente' AND NEW.published_at IS NULL AND NOT NEW.is_highlight THEN RETURN NEW; END IF;\n IF NOT resubmit THEN\n  NEW.financial_released_at:=OLD.financial_released_at; NEW.financial_released_by:=OLD.financial_released_by;\n END IF;\n IF NOT moderation AND NOT resubmit THEN\n  IF (NEW.status,NEW.published_at,NEW.rejection_reason,NEW.adjustment_request,NEW.curation_decision,NEW.curation_note,NEW.curation_decided_at,NEW.curation_decided_by)\n     IS DISTINCT FROM (OLD.status,OLD.published_at,OLD.rejection_reason,OLD.adjustment_request,OLD.curation_decision,OLD.curation_note,OLD.curation_decided_at,OLD.curation_decided_by) THEN\n    RAISE EXCEPTION 'Análise e publicação restritas à Curadoria, Sênior ou Master' USING ERRCODE='42501';\n  END IF;\n END IF;\n IF (NEW.status='publicado' OR NEW.published_at IS NOT NULL) AND (OLD.status IS DISTINCT FROM NEW.status OR OLD.published_at IS DISTINCT FROM NEW.published_at) THEN\n   IF NOT moderation OR OLD.status<>'aprovado' OR OLD.workflow_stage<>'aguardando_curadoria'\n      OR NEW.workflow_stage<>'publicado' OR NEW.curation_decision IS DISTINCT FROM 'aprovado' THEN\n    RAISE EXCEPTION 'Publicação exige aprovação da Curadoria' USING ERRCODE='42501';\n   END IF;\n   IF NEW.highlight_plan_id IS NOT NULL AND NOT public.ad_has_highlight_debit(NEW.id,NEW.review_cycle) THEN\n    RAISE EXCEPTION 'Destaque sem débito de créditos válido' USING ERRCODE='42501';\n   END IF;\n END IF;\n RETURN NEW;\nEND $function$\n",
       "argumentos": ""
     },
     {
@@ -1106,6 +1160,12 @@
       "argumentos": ""
     },
     {
+      "nome": "list_ads_for_moderation",
+      "retorno": "TABLE(id uuid, user_id uuid, title text, description text, category text, price_cents integer, contact_whatsapp text, city text, neighborhood text, photos text[], status text, is_highlight boolean, highlight_plan_id uuid, highlight_until timestamp with time zone, event_date timestamp with time zone, ad_type text, views_count integer, created_at timestamp with time zone, curation_note text, rejection_reason text, adjustment_request text)",
+      "definicao": "CREATE OR REPLACE FUNCTION public.list_ads_for_moderation()\n RETURNS TABLE(id uuid, user_id uuid, title text, description text, category text, price_cents integer, contact_whatsapp text, city text, neighborhood text, photos text[], status text, is_highlight boolean, highlight_plan_id uuid, highlight_until timestamp with time zone, event_date timestamp with time zone, ad_type text, views_count integer, created_at timestamp with time zone, curation_note text, rejection_reason text, adjustment_request text)\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT public.can_moderate_ads() THEN RAISE EXCEPTION 'Sem acesso à nota de curadoria dos anúncios' USING ERRCODE='42501'; END IF;\n RETURN QUERY SELECT a.id,a.user_id,a.title,a.description,a.category,a.price_cents,a.contact_whatsapp,a.city,a.neighborhood,a.photos,a.status,a.is_highlight,a.highlight_plan_id,a.highlight_until,a.event_date,a.ad_type,a.views_count,a.created_at,a.curation_note,a.rejection_reason,a.adjustment_request\n FROM public.ads a WHERE a.workflow_stage <> 'aguardando_saldo' ORDER BY a.created_at DESC,a.id;\nEND $function$\n",
+      "argumentos": ""
+    },
+    {
       "nome": "log_account_exit",
       "retorno": "void",
       "definicao": "CREATE OR REPLACE FUNCTION public.log_account_exit()\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$ BEGIN IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Sessão necessária' USING ERRCODE='42501'; END IF; INSERT INTO public.auth_access_log(user_id,event) VALUES(auth.uid(),'LOGOUT_SUCCESS'); END $function$\n",
@@ -1148,6 +1208,36 @@
       "argumentos": "p_id uuid, p_patch jsonb"
     },
     {
+      "nome": "marketing_dispatch",
+      "retorno": "jsonb",
+      "definicao": "CREATE OR REPLACE FUNCTION public.marketing_dispatch(p_action text, p_data jsonb DEFAULT '{}'::jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  c public.marketing_dispatch_campaigns%ROWTYPE;\n  r public.marketing_dispatch_recipients%ROWTYPE;\n  v_id uuid; v_result jsonb; v_criteria jsonb; v_segment uuid; v_schedule timestamptz; v_next text; v_url text;\nBEGIN\n  IF NOT public.marketing_dispatch_allowed() THEN RAISE EXCEPTION 'Acesso à Base VIP não autorizado.' USING ERRCODE='42501'; END IF;\n  IF p_action = 'workspace' THEN\n    RETURN jsonb_build_object(\n      'segments', (SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY s.name), '[]') FROM (SELECT id,name,criteria FROM public.marketing_dispatch_segments) s),\n      'campaigns', (SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.created_at DESC), '[]') FROM (\n        SELECT x.*, a.*, (SELECT count(*) FROM public.marketing_dispatch_optouts o JOIN public.marketing_dispatch_recipients y ON y.id=o.recipient_id WHERE y.campaign_id=x.id) AS unsubscribed\n        FROM public.marketing_dispatch_campaigns x CROSS JOIN LATERAL (\n          SELECT count(*) total, count(*) FILTER (WHERE state='sent') sent, count(*) FILTER (WHERE state='skipped') skipped,\n            sum(delivered::int) delivered, sum(\"read\"::int) \"read\", sum(clicked::int) clicked, sum(replied::int) replied\n          FROM public.marketing_dispatch_recipients WHERE campaign_id=x.id\n        ) a ORDER BY x.created_at DESC LIMIT 300\n      ) q), 'total',(SELECT count(*) FROM public.newsletter_subscribers));\n  ELSIF p_action IN ('contacts','audience','save_segment') THEN\n    v_criteria := coalesce(p_data->'criteria','{}');\n    IF jsonb_typeof(v_criteria) <> 'object' THEN RAISE EXCEPTION 'Critérios inválidos.'; END IF;\n    IF EXISTS (SELECT 1 FROM jsonb_each(v_criteria) f WHERE f.key NOT IN ('styles','neighborhoods','regions','cities','ages','interests','frequencies','sources','tags') OR jsonb_typeof(f.value) <> 'array') THEN RAISE EXCEPTION 'Critérios inválidos.'; END IF;\n    IF EXISTS (SELECT 1 FROM jsonb_each(v_criteria) f WHERE jsonb_array_length(f.value)>30 OR EXISTS (SELECT 1 FROM jsonb_array_elements(f.value) j WHERE jsonb_typeof(j)<>'string' OR length(j #>> '{}') NOT BETWEEN 1 AND 100)) THEN RAISE EXCEPTION 'Use até 30 valores curtos por critério.'; END IF;\n    IF p_action='save_segment' THEN\n      v_id := nullif(p_data->>'id','')::uuid;\n      IF v_id IS NULL THEN\n        INSERT INTO public.marketing_dispatch_segments(name,criteria) VALUES (btrim(p_data->>'name'),v_criteria) RETURNING id INTO v_id;\n      ELSE\n        UPDATE public.marketing_dispatch_segments SET name=btrim(p_data->>'name'), criteria=v_criteria WHERE id=v_id;\n        IF NOT FOUND THEN RAISE EXCEPTION 'Segmento não encontrado.'; END IF;\n      END IF;\n      RETURN to_jsonb(v_id);\n    ELSIF p_action='audience' THEN\n      RETURN (SELECT jsonb_build_object('total',count(*),'email',count(DISTINCT email_address) FILTER (WHERE email_ok),'whatsapp',count(DISTINCT whatsapp_address) FILTER (WHERE whatsapp_ok)) FROM public.marketing_dispatch_contacts(v_criteria));\n    END IF;\n    RETURN (SELECT coalesce(jsonb_agg(to_jsonb(q)),'[]') FROM (\n      SELECT id,name,email,neighborhood,source,styles,age,frequency,tags,email_ok,whatsapp_ok FROM public.marketing_dispatch_contacts(v_criteria)\n      WHERE coalesce(name,'') ILIKE '%'||left(coalesce(p_data->>'search',''),100)||'%' OR email ILIKE '%'||left(coalesce(p_data->>'search',''),100)||'%'\n      ORDER BY lower(coalesce(name,email)),id LIMIT 50 OFFSET greatest(0,coalesce((p_data->>'offset')::int,0))\n    ) q);\n  ELSIF p_action='save_contact' THEN\n    v_id := (p_data->>'id')::uuid;\n    IF coalesce(length(p_data->>'age'),0)>100 OR coalesce(length(p_data->>'frequency'),0)>100 THEN RAISE EXCEPTION 'Preencha os dados com até 100 caracteres.'; END IF;\n    IF EXISTS (SELECT 1 FROM jsonb_each(p_data) f WHERE f.key IN ('styles','tags') AND jsonb_typeof(f.value)<>'array') THEN RAISE EXCEPTION 'Use listas de estilos e tags.'; END IF;\n    IF EXISTS (SELECT 1 FROM jsonb_each(p_data) f WHERE f.key IN ('styles','tags') AND (jsonb_array_length(CASE WHEN jsonb_typeof(f.value)='array' THEN f.value ELSE '[]'::jsonb END)>30 OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(f.value)='array' THEN f.value ELSE '[]'::jsonb END) j WHERE jsonb_typeof(j)<>'string' OR length(j #>> '{}') NOT BETWEEN 1 AND 100))) THEN RAISE EXCEPTION 'Use até 30 estilos e tags curtos.'; END IF;\n    INSERT INTO public.marketing_contact_details(subscriber_id,styles,age,frequency,tags)\n      VALUES (v_id, ARRAY(SELECT jsonb_array_elements_text(coalesce(p_data->'styles','[]'))), nullif(btrim(p_data->>'age'),''), nullif(btrim(p_data->>'frequency'),''), ARRAY(SELECT jsonb_array_elements_text(coalesce(p_data->'tags','[]'))))\n      ON CONFLICT (subscriber_id) DO UPDATE SET styles=EXCLUDED.styles,age=EXCLUDED.age,frequency=EXCLUDED.frequency,tags=EXCLUDED.tags;\n    RETURN 'true';\n  END IF;\n\n  IF p_action='save_campaign' THEN\n    v_id := nullif(p_data->>'id','')::uuid;\n    v_segment := (p_data->>'segment_id')::uuid;\n    v_schedule := nullif(p_data->>'scheduled_at','')::timestamptz;\n    FOREACH v_url IN ARRAY ARRAY[p_data->>'media_url',p_data->>'event_url',p_data->>'qr_url'] LOOP\n      IF coalesce(v_url,'')<>'' AND (v_url !~* '^https?://[^[:space:]]+$' OR length(v_url)>500) THEN RAISE EXCEPTION 'Use links HTTP ou HTTPS, com até 500 caracteres.'; END IF;\n    END LOOP;\n    IF v_id IS NULL THEN\n      INSERT INTO public.marketing_dispatch_campaigns(name,segment_id,channel,message,media_url,event_url,qr_url,scheduled_at)\n      VALUES (btrim(p_data->>'name'),v_segment,p_data->>'channel',btrim(p_data->>'message'),coalesce(p_data->>'media_url',''),coalesce(p_data->>'event_url',''),coalesce(p_data->>'qr_url',''),v_schedule) RETURNING id INTO v_id;\n    ELSE\n      UPDATE public.marketing_dispatch_campaigns SET name=btrim(p_data->>'name'),segment_id=v_segment,channel=p_data->>'channel',message=btrim(p_data->>'message'),media_url=coalesce(p_data->>'media_url',''),event_url=coalesce(p_data->>'event_url',''),qr_url=coalesce(p_data->>'qr_url',''),scheduled_at=v_schedule,updated_at=now() WHERE id=v_id AND status='draft';\n      IF NOT FOUND THEN RAISE EXCEPTION 'Apenas rascunhos podem ser editados.'; END IF;\n    END IF;\n    INSERT INTO public.marketing_dispatch_history(campaign_id,action) VALUES (v_id,'Rascunho salvo');\n    RETURN to_jsonb(v_id);\n  END IF;\n\n  SELECT * INTO c FROM public.marketing_dispatch_campaigns WHERE id=(p_data->>'id')::uuid FOR UPDATE;\n  IF NOT FOUND THEN RAISE EXCEPTION 'Campanha não encontrada.'; END IF;\n  IF p_action='detail' THEN\n    RETURN jsonb_build_object('history',(SELECT coalesce(jsonb_agg(to_jsonb(h)),'[]') FROM (SELECT id,action,created_at FROM public.marketing_dispatch_history WHERE campaign_id=c.id ORDER BY id DESC LIMIT 100) h),\n      'recipients',(SELECT coalesce(jsonb_agg(to_jsonb(q)),'[]') FROM (\n        SELECT rr.id,s.name,rr.state,rr.delivered,rr.\"read\",rr.clicked,rr.replied,rr.claimed_by=auth.uid() AS mine,\n          EXISTS(SELECT 1 FROM public.marketing_dispatch_optouts o WHERE o.channel=c.channel AND o.address=rr.address) AS unsubscribed\n        FROM public.marketing_dispatch_recipients rr LEFT JOIN public.newsletter_subscribers s ON s.id=rr.subscriber_id\n        WHERE rr.campaign_id=c.id ORDER BY CASE rr.state WHEN 'pending' THEN 0 WHEN 'claimed' THEN 1 ELSE 2 END, rr.id LIMIT 50 OFFSET greatest(0,coalesce((p_data->>'offset')::int,0))\n      ) q));\n  ELSIF p_action='transition' THEN\n    v_next := p_data->>'status';\n    IF c.status='draft' AND v_next='review' THEN\n      NULL;\n    ELSIF c.status='review' AND v_next='draft' THEN\n      NULL;\n    ELSIF c.status='review' AND v_next='scheduled' THEN\n      IF c.scheduled_at IS NULL THEN RAISE EXCEPTION 'Informe a data e o horário no rascunho.'; END IF;\n      SELECT criteria INTO v_criteria FROM public.marketing_dispatch_segments WHERE id=c.segment_id;\n      INSERT INTO public.marketing_dispatch_recipients(campaign_id,subscriber_id,address)\n      SELECT DISTINCT ON (q.address) c.id,q.id,q.address FROM (\n        SELECT k.id, CASE WHEN c.channel='email' THEN k.email_address ELSE k.whatsapp_address END AS address FROM public.marketing_dispatch_contacts(v_criteria) k\n        WHERE CASE WHEN c.channel='email' THEN k.email_ok ELSE k.whatsapp_ok END\n      ) q ORDER BY q.address,q.id ON CONFLICT (campaign_id,address) DO NOTHING;\n      IF NOT FOUND THEN RAISE EXCEPTION 'Nenhum contato elegível para o canal neste segmento.'; END IF;\n    ELSIF c.status='scheduled' AND v_next='sent' THEN\n      IF NOT EXISTS(SELECT 1 FROM public.marketing_dispatch_recipients WHERE campaign_id=c.id AND state='sent') OR EXISTS(SELECT 1 FROM public.marketing_dispatch_recipients WHERE campaign_id=c.id AND state IN ('pending','claimed')) THEN RAISE EXCEPTION 'Confirme pelo menos um envio e resolva todos os contatos que faltam.'; END IF;\n    ELSIF (c.status='sent' OR (c.status='scheduled' AND NOT EXISTS(SELECT 1 FROM public.marketing_dispatch_recipients WHERE campaign_id=c.id AND state<>'skipped'))) AND v_next='completed' THEN\n      NULL;\n    ELSE RAISE EXCEPTION 'Essa mudança de status não é permitida.';\n    END IF;\n    UPDATE public.marketing_dispatch_campaigns SET status=v_next,updated_at=now() WHERE id=c.id;\n    INSERT INTO public.marketing_dispatch_history(campaign_id,action) VALUES(c.id,CASE v_next WHEN 'review' THEN 'Enviada para aprovação' WHEN 'draft' THEN 'Devolvida ao rascunho' WHEN 'scheduled' THEN 'Aprovada e agendada' WHEN 'sent' THEN 'Envios finalizados' ELSE 'Campanha concluída' END);\n    RETURN 'true';\n  END IF;\n\n  SELECT * INTO r FROM public.marketing_dispatch_recipients WHERE campaign_id=c.id AND id=(p_data->>'recipient_id')::uuid FOR UPDATE;\n  IF NOT FOUND THEN RAISE EXCEPTION 'Destinatário não encontrado.'; END IF;\n  IF p_action='claim' THEN\n    IF c.status<>'scheduled' OR now()<c.scheduled_at OR r.state<>'pending' THEN RAISE EXCEPTION 'Destinatário já reservado, processado ou ainda fora do horário.'; END IF;\n    -- Synchronize the final eligibility check with the public opt-out for the same address.\n    PERFORM pg_advisory_xact_lock(hashtextextended(c.channel||':'||r.address,0));\n    IF NOT EXISTS (SELECT 1 FROM public.newsletter_subscribers s\n      WHERE s.id=r.subscriber_id AND CASE WHEN c.channel='email' THEN lower(btrim(s.email))=r.address\n      ELSE s.whatsapp_consent IS TRUE AND (SELECT CASE WHEN length(d) IN (10,11) THEN '55'||d ELSE d END FROM (SELECT regexp_replace(s.phone,'[^0-9]','','g') d) n)=r.address END)\n      OR EXISTS (SELECT 1 FROM public.marketing_dispatch_optouts WHERE channel=c.channel AND address=r.address) THEN\n      UPDATE public.marketing_dispatch_recipients SET state='skipped' WHERE id=r.id;\n      INSERT INTO public.marketing_dispatch_history(campaign_id,recipient_id,action) VALUES(c.id,r.id,'Contato inelegível: não enviado');\n      RETURN 'null';\n    END IF;\n    UPDATE public.marketing_dispatch_recipients SET state='claimed',claimed_by=auth.uid(),claimed_at=now() WHERE id=r.id;\n    INSERT INTO public.marketing_dispatch_history(campaign_id,recipient_id,action) VALUES(c.id,r.id,'Contato reservado para envio');\n    RETURN jsonb_build_object('address',r.address,'token',r.token);\n  ELSIF p_action='skip' AND c.status='scheduled' AND r.state IN ('pending','claimed') THEN\n    UPDATE public.marketing_dispatch_recipients SET state='skipped' WHERE id=r.id;\n    INSERT INTO public.marketing_dispatch_history(campaign_id,recipient_id,action) VALUES(c.id,r.id,'Contato marcado como não enviado');\n  ELSIF p_action='confirm' AND c.status='scheduled' AND r.state='claimed' AND r.claimed_by=auth.uid() THEN\n    UPDATE public.marketing_dispatch_recipients SET state='sent',sent_at=now() WHERE id=r.id;\n    INSERT INTO public.marketing_dispatch_history(campaign_id,recipient_id,action) VALUES(c.id,r.id,'Envio manual confirmado');\n  ELSIF p_action='metrics' AND r.state='sent' AND c.status IN ('scheduled','sent','completed') THEN\n    UPDATE public.marketing_dispatch_recipients SET delivered=(p_data->>'delivered')::boolean,\"read\"=(p_data->>'read')::boolean,clicked=(p_data->>'clicked')::boolean,replied=(p_data->>'replied')::boolean WHERE id=r.id;\n    INSERT INTO public.marketing_dispatch_history(campaign_id,recipient_id,action) VALUES(c.id,r.id,'Indicadores de envio atualizados');\n  ELSE RAISE EXCEPTION 'Ação indisponível para este contato.';\n  END IF;\n  RETURN 'true';\nEND;\n$function$\n",
+      "argumentos": "p_action text, p_data jsonb DEFAULT '{}'::jsonb"
+    },
+    {
+      "nome": "marketing_dispatch_allowed",
+      "retorno": "boolean",
+      "definicao": "CREATE OR REPLACE FUNCTION public.marketing_dispatch_allowed()\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  SELECT auth.uid() IS NOT NULL AND EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = auth.uid() AND role::text IN ('master','senior','marketing','admin'));\n$function$\n",
+      "argumentos": ""
+    },
+    {
+      "nome": "marketing_dispatch_contacts",
+      "retorno": "TABLE(id uuid, name text, email text, neighborhood text, source text, styles text[], age text, frequency text, tags text[], email_address text, whatsapp_address text, email_ok boolean, whatsapp_ok boolean)",
+      "definicao": "CREATE OR REPLACE FUNCTION public.marketing_dispatch_contacts(p_criteria jsonb)\n RETURNS TABLE(id uuid, name text, email text, neighborhood text, source text, styles text[], age text, frequency text, tags text[], email_address text, whatsapp_address text, email_ok boolean, whatsapp_ok boolean)\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$\n  SELECT s.id, s.name, s.email, s.neighborhood, s.source, coalesce(d.styles,'{}'), d.age, d.frequency, coalesce(d.tags,'{}'), a.email, a.phone,\n    (a.email ~ '^[^@\\s,;?&#]+@[^@\\s,;?&#]+\\.[^@\\s,;?&#]+$' AND a.email !~ '[[:cntrl:]]' AND NOT EXISTS (SELECT 1 FROM public.marketing_dispatch_optouts WHERE channel='email' AND address=a.email)) IS TRUE,\n    (s.whatsapp_consent IS TRUE AND a.phone ~ '^[1-9][0-9]{9,14}$' AND NOT EXISTS (SELECT 1 FROM public.marketing_dispatch_optouts WHERE channel='whatsapp' AND address=a.phone)) IS TRUE\n  FROM public.newsletter_subscribers s\n  LEFT JOIN public.marketing_contact_details d ON d.subscriber_id=s.id\n  CROSS JOIN LATERAL (SELECT lower(btrim(s.email)) AS email, regexp_replace(s.phone, '[^0-9]', '', 'g') AS digits) raw\n  CROSS JOIN LATERAL (SELECT raw.email, CASE WHEN length(raw.digits) IN (10,11) THEN '55'||raw.digits ELSE raw.digits END AS phone) a\n  WHERE NOT EXISTS (\n    SELECT 1 FROM jsonb_each(p_criteria) crit(k,v)\n    WHERE jsonb_array_length(v) > 0 AND NOT EXISTS (\n      SELECT 1 FROM jsonb_array_elements_text(v) wanted(value)\n      JOIN LATERAL unnest(CASE k\n        WHEN 'styles' THEN coalesce(d.styles,'{}')\n        WHEN 'neighborhoods' THEN ARRAY[s.neighborhood,s.preferred_neighborhood] || coalesce(s.preferred_neighborhoods,'{}')\n        WHEN 'regions' THEN ARRAY[s.preferred_region] || coalesce(s.preferred_regions,'{}')\n        WHEN 'cities' THEN ARRAY[s.city]\n        WHEN 'ages' THEN ARRAY[d.age]\n        WHEN 'interests' THEN coalesce(s.interests,'{}')\n        WHEN 'frequencies' THEN ARRAY[d.frequency]\n        WHEN 'sources' THEN ARRAY[s.source]\n        WHEN 'tags' THEN coalesce(s.tags,'{}') || coalesce(d.tags,'{}')\n        ELSE '{}'::text[] END) actual(value) ON public.marketing_dispatch_normalize(wanted.value) = public.marketing_dispatch_normalize(actual.value)\n    )\n  );\n$function$\n",
+      "argumentos": "p_criteria jsonb"
+    },
+    {
+      "nome": "marketing_dispatch_normalize",
+      "retorno": "text",
+      "definicao": "CREATE OR REPLACE FUNCTION public.marketing_dispatch_normalize(p_value text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE\n SET search_path TO ''\nAS $function$\n  SELECT lower(translate(btrim(p_value), 'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàãâäéèêëíìîïóòôõöúùûüç', 'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc'));\n$function$\n",
+      "argumentos": "p_value text"
+    },
+    {
+      "nome": "marketing_unsubscribe",
+      "retorno": "boolean",
+      "definicao": "CREATE OR REPLACE FUNCTION public.marketing_unsubscribe(p_token uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_campaign uuid; v_recipient uuid; v_channel text; v_address text;\nBEGIN\n  SELECT c.id,r.id,c.channel,r.address INTO v_campaign,v_recipient,v_channel,v_address FROM public.marketing_dispatch_recipients r\n  JOIN public.marketing_dispatch_campaigns c ON c.id=r.campaign_id WHERE r.token=p_token AND r.claimed_at IS NOT NULL;\n  IF NOT FOUND THEN RETURN false; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(v_channel||':'||v_address,0));\n  INSERT INTO public.marketing_dispatch_optouts(channel,address,recipient_id) VALUES(v_channel,v_address,v_recipient) ON CONFLICT DO NOTHING;\n  IF FOUND THEN INSERT INTO public.marketing_dispatch_history(campaign_id,recipient_id,action,actor_id) VALUES(v_campaign,v_recipient,'Descadastro pelo link do canal',NULL); END IF;\n  RETURN true;\nEND;\n$function$\n",
+      "argumentos": "p_token uuid"
+    },
+    {
       "nome": "master_flyer_storage",
       "retorno": "jsonb",
       "definicao": "CREATE OR REPLACE FUNCTION public.master_flyer_storage()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public', 'storage'\nAS $function$\nDECLARE r jsonb;\nBEGIN\n  IF NOT public.has_role(auth.uid(), 'master') THEN\n    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';\n  END IF;\n  WITH f AS (\n    SELECT COALESCE((metadata->>'size')::bigint, 0) AS bytes,\n      CASE WHEN name ~* '\\.thumb\\.webp$' THEN 'thumb' ELSE 'public' END AS kind\n    FROM storage.objects WHERE bucket_id = 'event-flyers'\n  ), u AS (\n    SELECT (substring(detail from 'orig=(\\d{1,12})'))::bigint AS ob,\n           (substring(detail from 'final=(\\d{1,12})'))::bigint AS fb\n    FROM public.system_telemetry\n    WHERE kind = 'perf' AND screen = 'flyer_upload' AND detail ~ 'orig=\\d+;final=\\d+'\n  )\n  SELECT jsonb_build_object(\n    'flyers', (SELECT count(*) FROM f WHERE kind = 'public'),\n    'total_bytes', (SELECT COALESCE(sum(bytes),0) FROM f),\n    'avg_public_bytes', (SELECT COALESCE(round(avg(bytes)),0) FROM f WHERE kind = 'public'),\n    'optimized', (SELECT count(*) FROM u),\n    'saved_bytes', (SELECT COALESCE(sum(GREATEST(ob - fb, 0)),0) FROM u),\n    'original_bytes', (SELECT COALESCE(sum(ob),0) FROM u)\n  ) INTO r;\n  RETURN r;\nEND $function$\n",
@@ -1174,14 +1264,32 @@
     {
       "nome": "may_inspect_account_access",
       "retorno": "boolean",
-      "definicao": "CREATE OR REPLACE FUNCTION public.may_inspect_account_access(p_user uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$ SELECT p_user IS NOT NULL AND (p_user=auth.uid() OR auth.role()='service_role' OR (auth.uid() IS NULL AND current_setting('role',true) IN ('none','postgres')) OR EXISTS(SELECT 1 FROM public.user_roles WHERE user_id=auth.uid() AND role::text='master')); $function$\n",
+      "definicao": "CREATE OR REPLACE FUNCTION public.may_inspect_account_access(p_user uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n SELECT p_user IS NOT NULL AND (\n auth.role()='service_role' OR (auth.uid() IS NULL AND current_setting('role',true) IN ('none','postgres'))\n OR (auth.uid() IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.profiles WHERE user_id=auth.uid() AND status_conta IN ('suspensa','bloqueada'))\n AND (p_user=auth.uid() OR EXISTS(SELECT 1 FROM public.user_roles WHERE user_id=auth.uid() AND role::text='master'))));\n$function$\n",
       "argumentos": "p_user uuid"
+    },
+    {
+      "nome": "moderate_ad",
+      "retorno": "void",
+      "definicao": "CREATE OR REPLACE FUNCTION public.moderate_ad(p_ad_id uuid, p_action text, p_observations text DEFAULT NULL::text, p_plan_id uuid DEFAULT NULL::uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE a public.ads; v_actor uuid:=auth.uid(); v_notes text:=nullif(btrim(p_observations),''); v_decision text; v_days integer; v_refund integer:=0; v_flag text:=current_setting('app.curation_ad_decision',true);\nBEGIN\n IF v_actor IS NULL OR NOT public.can_moderate_ads() THEN RAISE EXCEPTION 'Sem acesso à moderação de anúncios' USING ERRCODE='42501'; END IF;\n IF p_action IS NULL OR p_action NOT IN ('aprovar','publicar','recusar','pedir_ajustes','observar','ativar_destaque','remover_destaque')\n   OR length(v_notes)>2000 OR (p_action IN ('recusar','pedir_ajustes','observar') AND coalesce(length(v_notes),0)<5) THEN\n   RAISE EXCEPTION 'Ação ou observação inválida' USING ERRCODE='22023';\n END IF;\n PERFORM pg_advisory_xact_lock(hashtextextended('anuncio:'||p_ad_id::text,0));\n SELECT * INTO a FROM public.ads WHERE id=p_ad_id FOR UPDATE;\n IF NOT FOUND THEN RAISE EXCEPTION 'Anúncio não encontrado' USING ERRCODE='P0002'; END IF;\n v_decision:=a.status;\n PERFORM set_config('app.curation_ad_decision','yes',true);\n CASE p_action\n  WHEN 'aprovar' THEN\n   IF a.status<>'pendente' OR a.workflow_stage NOT IN ('aguardando_curadoria','aguardando_conciliacao') THEN RAISE EXCEPTION 'O anúncio não está na fila de análise' USING ERRCODE='22023'; END IF;\n   IF a.highlight_plan_id IS NOT NULL AND NOT public.ad_has_highlight_debit(a.id,a.review_cycle) THEN RAISE EXCEPTION 'Destaque sem débito de créditos válido' USING ERRCODE='42501'; END IF;\n   IF a.workflow_stage='aguardando_conciliacao' AND a.highlight_plan_id IS NULL AND (a.product_id IS NOT NULL OR a.ad_type='pago') THEN RAISE EXCEPTION 'Anúncio ainda aguarda conciliação' USING ERRCODE='42501'; END IF;\n   v_decision:='aprovado';\n   UPDATE public.ads SET status=v_decision,workflow_stage='aguardando_curadoria',curation_decision='aprovado',curation_note=v_notes,curation_decided_at=clock_timestamp(),curation_decided_by=v_actor,rejection_reason=NULL,adjustment_request=NULL WHERE id=a.id;\n   INSERT INTO public.ad_review_history(ad_id,actor_id,action,note) VALUES (a.id,v_actor,'approve',v_notes);\n  WHEN 'publicar' THEN\n   IF a.status<>'aprovado' OR a.curation_decision IS DISTINCT FROM 'aprovado' THEN RAISE EXCEPTION 'Aprove o anúncio antes de liberar a publicação' USING ERRCODE='22023'; END IF;\n   SELECT duration_days INTO v_days FROM public.ad_plans WHERE id=a.highlight_plan_id;\n   v_decision:='publicado';\n   UPDATE public.ads SET status=v_decision,workflow_stage='publicado',published_at=clock_timestamp(),is_highlight=(a.highlight_plan_id IS NOT NULL),highlight_until=CASE WHEN v_days IS NOT NULL THEN clock_timestamp()+make_interval(days=>v_days) END WHERE id=a.id;\n  WHEN 'recusar','pedir_ajustes' THEN\n   v_decision:=CASE WHEN p_action='recusar' THEN 'recusado' ELSE 'ajustes' END;\n   UPDATE public.ads SET status=v_decision, workflow_stage='aguardando_ajustes',published_at=NULL,\n     is_highlight=false,highlight_until=NULL,curation_decision=CASE WHEN p_action='recusar' THEN 'rejeitado' ELSE 'ajustes' END,\n     curation_note=v_notes,curation_decided_at=clock_timestamp(),curation_decided_by=v_actor,\n     rejection_reason=CASE WHEN p_action='recusar' THEN v_notes END,adjustment_request=CASE WHEN p_action='pedir_ajustes' THEN v_notes END WHERE id=a.id;\n   IF p_action='recusar' THEN v_refund:=public.refund_rejected_wallet_ad(a.id); END IF;\n   INSERT INTO public.ad_review_history(ad_id,actor_id,action,note) VALUES (a.id,v_actor,CASE WHEN p_action='recusar' THEN 'reject' ELSE 'adjust' END,v_notes);\n   INSERT INTO public.app_notifications(user_id,type,title,body,link,entity_table,entity_id)\n   VALUES(a.user_id,CASE WHEN p_action='recusar' THEN 'ad_curation_reject' ELSE 'ad_curation_adjust' END,\n     CASE WHEN p_action='recusar' THEN 'Anúncio recusado' ELSE 'Ajustes solicitados' END,v_notes,'/meus-anuncios','ads',a.id);\n  WHEN 'ativar_destaque' THEN\n   IF a.status<>'publicado' OR p_plan_id IS NULL OR a.highlight_plan_id IS DISTINCT FROM p_plan_id\n      OR NOT public.ad_has_highlight_debit(a.id,a.review_cycle) THEN RAISE EXCEPTION 'O destaque exige publicação e plano já contratado' USING ERRCODE='42501'; END IF;\n   SELECT duration_days INTO v_days FROM public.ad_plans WHERE id=p_plan_id;\n   IF NOT FOUND THEN RAISE EXCEPTION 'Plano não encontrado' USING ERRCODE='22023'; END IF;\n   UPDATE public.ads SET is_highlight=true,highlight_until=clock_timestamp()+make_interval(days=>v_days) WHERE id=a.id;\n  WHEN 'remover_destaque' THEN\n   UPDATE public.ads SET is_highlight=false,highlight_until=NULL WHERE id=a.id;\n  WHEN 'observar' THEN NULL;\n END CASE;\n INSERT INTO public.ad_moderation_history(ad_id,actor_id,action,observations,previous_status,decision) VALUES (a.id,v_actor,p_action,v_notes,a.status,v_decision);\n INSERT INTO public.audit_logs(actor_id,action,resource_type,resource_id,new_value) VALUES (v_actor,'ad_moderation_'||p_action,'ads',a.id::text,jsonb_build_object('decision',v_decision,'review_cycle',a.review_cycle,'refunded_cents',v_refund));\n PERFORM set_config('app.curation_ad_decision',coalesce(v_flag,''),true);\nEND $function$\n",
+      "argumentos": "p_ad_id uuid, p_action text, p_observations text DEFAULT NULL::text, p_plan_id uuid DEFAULT NULL::uuid"
     },
     {
       "nome": "moderate_review_trigger",
       "retorno": "trigger",
       "definicao": "CREATE OR REPLACE FUNCTION public.moderate_review_trigger()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nBEGIN\n    IF public.contains_bad_words(NEW.comment) THEN\n        NEW.status := 'pending';\n        NEW.is_flagged := true;\n    END IF;\n    RETURN NEW;\nEND;\n$function$\n",
       "argumentos": ""
+    },
+    {
+      "nome": "my_ad_highlight_quote",
+      "retorno": "jsonb",
+      "definicao": "CREATE OR REPLACE FUNCTION public.my_ad_highlight_quote(p_ad uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE a public.ads; p public.ad_plans; credits bigint; bonus bigint; cost integer; outcome text;\nBEGIN\n SELECT * INTO a FROM public.ads WHERE id=p_ad AND user_id=auth.uid() AND waiting_plan_id IS NOT NULL;\n IF NOT FOUND THEN RAISE EXCEPTION 'Anúncio indisponível para esta conta' USING ERRCODE='42501'; END IF;\n SELECT coalesce(sum(l.remaining_cents) FILTER (WHERE l.kind IN ('purchase','adjust')),0),\n        coalesce(sum(l.remaining_cents) FILTER (WHERE l.kind='bonus'),0) INTO credits,bonus\n FROM public.promoter_credit_ledger l WHERE l.user_id=a.user_id AND l.remaining_cents>0 AND (l.expires_at IS NULL OR l.expires_at>now());\n SELECT * INTO p FROM public.ad_plans WHERE id=a.waiting_plan_id AND is_active AND price_cents>0;\n IF a.workflow_stage = 'aguardando_saldo' THEN\n  outcome := CASE WHEN p.id IS NOT NULL AND p.updated_at = a.waiting_plan_version AND p.price_cents = a.waiting_plan_cost THEN 'waiting' ELSE 'confirm_plan' END;\n  cost := coalesce(p.price_cents,a.waiting_plan_cost,0);\n ELSIF EXISTS (SELECT 1 FROM public.promoter_credit_ledger l WHERE l.user_id=a.user_id AND l.kind='spend' AND l.item_type='anuncio' AND l.item_id=a.id AND l.review_cycle=a.review_cycle AND l.ad_plan_id=a.waiting_plan_id AND l.amount_cents=-a.waiting_plan_cost) THEN\n  outcome := 'submitted'; cost := a.waiting_plan_cost;\n ELSE RAISE EXCEPTION 'Anúncio indisponível para envio' USING ERRCODE='42501';\n END IF;\n RETURN jsonb_build_object('ad_id',a.id,'outcome',outcome,'plan_id',a.waiting_plan_id,'plan_name',coalesce(a.waiting_plan_name,'Plano indisponível'),\n  'plan_version',a.waiting_plan_version,'cycle',a.review_cycle,'cost_cents',cost,'credit_cents',credits,'bonus_cents',bonus,\n  'missing_cents',CASE WHEN outcome='submitted' THEN 0 ELSE greatest(cost-credits-bonus,0) END);\nEND $function$\n",
+      "argumentos": "p_ad uuid"
+    },
+    {
+      "nome": "my_credit_account",
+      "retorno": "jsonb",
+      "definicao": "CREATE OR REPLACE FUNCTION public.my_credit_account(p_offset integer DEFAULT 0)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE owner_id uuid := auth.uid(); summary jsonb; result jsonb;\nBEGIN\n  IF owner_id IS NULL THEN RAISE EXCEPTION 'Entre na sua conta' USING ERRCODE='42501'; END IF;\n  summary := public.my_credit_statement(0);\n  WITH ledger AS MATERIALIZED (\n    SELECT l.* FROM public.promoter_credit_ledger l WHERE l.user_id=owner_id\n  ), orders AS MATERIALIZED (\n    SELECT o.id,o.package_name,o.amount_cents,o.created_at FROM public.credit_purchase_orders o WHERE o.user_id=owner_id AND o.status='pending'\n  ), refunds AS (\n    SELECT l.* FROM ledger l WHERE l.item_type='wallet_refund'\n  ), movement AS MATERIALIZED (\n    SELECT m.lot_id,m.spend_id,m.amount_cents,false AS is_bonus FROM public.promoter_credit_movements m JOIN ledger s ON s.id=m.spend_id WHERE m.user_id=owner_id\n    UNION ALL\n    SELECT m.lot_id,m.spend_id,m.amount_cents,true FROM public.promoter_bonus_movements m JOIN ledger s ON s.id=m.spend_id WHERE m.user_id=owner_id\n  ), debit AS (\n    SELECT spend_id, sum(amount_cents) FILTER(WHERE NOT is_bonus) AS credits, sum(amount_cents) FILTER(WHERE is_bonus) AS bonus FROM movement GROUP BY spend_id\n  ), credit_change AS MATERIALIZED (\n    SELECT m.lot_id,s.created_at,-m.amount_cents AS delta,s.id AS entry_id FROM movement m JOIN ledger s ON s.id=m.spend_id\n    UNION ALL\n    SELECT m.lot_id,r.created_at,m.amount_cents,r.id FROM movement m JOIN refunds r ON r.item_id=m.spend_id\n  ), refund_live AS (\n    SELECT c.entry_id,sum(c.delta) FILTER(WHERE lot.expires_at IS NULL OR lot.expires_at>c.created_at) AS restored\n    FROM credit_change c JOIN ledger lot ON lot.id=c.lot_id WHERE c.delta>0 GROUP BY c.entry_id\n  ), expired AS (\n    SELECT l.*,greatest(l.amount_cents + CASE WHEN l.item_type='wallet_refund' THEN -coalesce(d.credits,0)-coalesce(d.bonus,0) ELSE 0 END + coalesce(ch.delta,0),0) AS lost\n    FROM ledger l LEFT JOIN debit d ON d.spend_id=l.item_id AND l.item_type='wallet_refund'\n    LEFT JOIN LATERAL (SELECT sum(c.delta) AS delta FROM credit_change c WHERE c.lot_id=l.id AND c.created_at<l.expires_at) ch ON true\n    WHERE l.kind IN ('purchase','bonus','adjust') AND l.expires_at<=now() AND l.created_at<l.expires_at\n  ), line AS (\n    SELECT l.id::text AS id,l.created_at AS occurred_at,\n      CASE WHEN l.item_type='wallet_refund' THEN 'refund' ELSE l.kind END AS kind,\n      CASE WHEN l.item_type='wallet_refund' THEN 'Devolução de saldo de destaque'\n        WHEN l.kind='purchase' THEN 'Compra de Créditos' WHEN l.kind='bonus' AND l.purchase_order_id IS NOT NULL THEN 'Bônus da compra de Créditos'\n        WHEN l.kind='bonus' THEN 'Bônus promocional' WHEN l.kind='spend' THEN 'Uso de saldo para destaque' ELSE 'Ajuste de saldo' END AS description,\n      l.amount_cents::bigint AS amount_cents,\n      CASE WHEN l.kind='purchase' THEN l.amount_cents WHEN l.kind='adjust' AND l.item_type IS DISTINCT FROM 'wallet_refund' THEN greatest(l.amount_cents,0) ELSE coalesce(l.purchased_credit_cents,d.credits,0) END AS credit_cents,\n      CASE WHEN l.kind='bonus' THEN l.amount_cents ELSE coalesce(l.promotional_bonus_cents,d.bonus,0) END AS bonus_cents,\n      CASE WHEN l.kind='purchase' THEN 'manual' WHEN l.kind='bonus' THEN 'promocional' ELSE 'carteira' END AS origin,\n      CASE WHEN l.purchase_order_id IS NOT NULL THEN 'pedido' WHEN l.item_type='wallet_refund' THEN coalesce(s.item_type,CASE WHEN l.submission_id IS NOT NULL THEN 'evento' END) WHEN l.item_type IN ('evento','anuncio','business_highlight') THEN l.item_type WHEN l.submission_id IS NOT NULL THEN 'evento' END AS reference_type,\n      coalesce(l.purchase_order_id,CASE WHEN l.item_type='wallet_refund' THEN coalesce(s.item_id,s.submission_id,l.submission_id) WHEN l.item_type IN ('evento','anuncio','business_highlight') THEN coalesce(l.item_id,l.submission_id) ELSE l.submission_id END) AS reference_id,\n      CASE WHEN l.item_type='wallet_refund' THEN coalesce(r.restored,0) + CASE WHEN l.expires_at IS NULL OR l.expires_at>l.created_at THEN greatest(l.amount_cents-coalesce(d.credits,0)-coalesce(d.bonus,0),0) ELSE 0 END\n           WHEN l.kind<>'spend' AND l.expires_at<=l.created_at THEN 0 ELSE l.amount_cents END AS delta,\n      CASE WHEN l.kind='purchase' THEN 1 WHEN l.kind='bonus' THEN 2 WHEN l.kind='spend' THEN 3 ELSE 4 END AS rank,\n      CASE WHEN l.item_type IS DISTINCT FROM 'wallet_refund' THEN l.balance_before_cents END AS saved_before,\n      CASE WHEN l.item_type IS DISTINCT FROM 'wallet_refund' THEN l.balance_after_cents END AS saved_after\n    FROM ledger l LEFT JOIN ledger s ON l.item_type='wallet_refund' AND s.id=l.item_id\n    LEFT JOIN debit d ON d.spend_id=coalesce(s.id,CASE WHEN l.kind='spend' THEN l.id END)\n    LEFT JOIN refund_live r ON r.entry_id=l.id\n    UNION ALL\n    SELECT 'expiry:'||e.id::text,e.expires_at,CASE WHEN e.kind='bonus' THEN 'bonus_expired' ELSE 'credit_expired' END,\n      CASE WHEN e.kind='bonus' THEN 'Saldo de Bônus não utilizado até o vencimento' ELSE 'Saldo de Créditos não utilizado até o vencimento' END,\n      -e.lost,CASE WHEN e.kind<>'bonus' THEN e.lost ELSE 0 END,CASE WHEN e.kind='bonus' THEN e.lost ELSE 0 END,'carteira',\n      CASE WHEN e.purchase_order_id IS NOT NULL THEN 'pedido' END,e.purchase_order_id,-e.lost,0,NULL,NULL FROM expired e WHERE e.lost>0\n    UNION ALL\n    SELECT 'pending:'||o.id::text,o.created_at,'pending',o.package_name||' · aguardando conciliação',o.amount_cents,0,0,'manual','pedido',o.id,0,5,NULL,NULL FROM orders o\n  ), timeline AS (\n    SELECT line.*,sum(delta) OVER (ORDER BY occurred_at,rank,id ROWS UNBOUNDED PRECEDING) AS total FROM line\n  ), page AS (\n    SELECT id,occurred_at,kind,description,amount_cents,credit_cents,bonus_cents,origin,reference_type,reference_id,\n      coalesce(saved_before,total-delta) AS before_cents,coalesce(saved_after,total) AS after_cents,rank\n    FROM timeline ORDER BY occurred_at DESC,rank DESC,id DESC LIMIT 51 OFFSET greatest(coalesce(p_offset,0),0)\n  )\n  SELECT jsonb_build_object(\n    'purchased_balance_cents',summary->'purchased_balance_cents','bonus_balance_cents',summary->'bonus_balance_cents','bonus_lots',summary->'bonus_lots',\n    'pending',(SELECT coalesce(jsonb_agg(to_jsonb(o) ORDER BY o.created_at DESC,o.id),'[]'::jsonb) FROM orders o),\n    'packages',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'price_cents',p.price_cents) ORDER BY p.price_cents,p.id),'[]'::jsonb) FROM public.credit_packages p WHERE p.is_active),\n    'entries',(SELECT coalesce(jsonb_agg(to_jsonb(e)-'rank' ORDER BY occurred_at DESC,rank DESC,id DESC),'[]'::jsonb) FROM (SELECT * FROM page ORDER BY occurred_at DESC,rank DESC,id DESC LIMIT 50) e),\n    'has_more',(SELECT count(*)>50 FROM page)\n  ) INTO result;\n  RETURN result;\nEND $function$\n",
+      "argumentos": "p_offset integer DEFAULT 0"
     },
     {
       "nome": "my_credit_statement",
@@ -1306,7 +1414,7 @@
     {
       "nome": "owner_ad_resubmit_allowed",
       "retorno": "boolean",
-      "definicao": "CREATE OR REPLACE FUNCTION public.owner_ad_resubmit_allowed(p_id uuid, p_owner uuid, p_status text, p_published timestamp with time zone)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO 'public'\nAS $function$ SELECT auth.uid() IS NOT NULL AND auth.uid()=p_owner AND p_status='recusado' AND p_published IS NULL AND current_setting('app.owner_ad_resubmit',true)=p_id::text $function$\n",
+      "definicao": "CREATE OR REPLACE FUNCTION public.owner_ad_resubmit_allowed(p_id uuid, p_owner uuid, p_status text, p_published timestamp with time zone)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$\n SELECT auth.uid() IS NOT NULL AND auth.uid()=p_owner AND p_status IN ('recusado','ajustes') AND p_published IS NULL AND coalesce(current_setting('app.owner_ad_resubmit',true),'')=p_id::text;\n$function$\n",
       "argumentos": "p_id uuid, p_owner uuid, p_status text, p_published timestamp with time zone"
     },
     {
@@ -1448,6 +1556,12 @@
       "argumentos": "p_event_id uuid, p_origin text DEFAULT 'direct'::text, p_channel text DEFAULT NULL::text"
     },
     {
+      "nome": "redact_ad_curation_notification",
+      "retorno": "trigger",
+      "definicao": "CREATE OR REPLACE FUNCTION public.redact_ad_curation_notification()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\n  NEW.body := NULL;\n  RETURN NEW;\nEND;\n$function$\n",
+      "argumentos": ""
+    },
+    {
       "nome": "refund_rejected_business_highlight",
       "retorno": "integer",
       "definicao": "CREATE OR REPLACE FUNCTION public.refund_rejected_business_highlight(p_request uuid)\n RETURNS integer\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE sp record; mv record; bonus_back integer; purchase_back integer; tracked_purchase integer; total integer:=0; exp timestamptz;\nBEGIN\n IF NOT EXISTS(SELECT 1 FROM public.business_highlight_requests WHERE id=p_request AND status='rejeitado') THEN RETURN 0; END IF;\n FOR sp IN SELECT * FROM public.promoter_credit_ledger WHERE kind='spend' AND item_type='business_highlight' AND item_id=p_request FOR UPDATE LOOP\n  PERFORM pg_advisory_xact_lock(hashtext('credits:'||sp.user_id::text));\n  IF EXISTS(SELECT 1 FROM public.promoter_credit_ledger WHERE item_type='wallet_refund' AND item_id=sp.id) THEN CONTINUE; END IF;\n  bonus_back:=0; tracked_purchase:=0;\n  FOR mv IN SELECT lot_id,sum(amount_cents)::integer amt FROM public.promoter_bonus_movements WHERE spend_id=sp.id GROUP BY lot_id LOOP\n   UPDATE public.promoter_credit_ledger SET remaining_cents=remaining_cents+mv.amt WHERE id=mv.lot_id; bonus_back:=bonus_back+mv.amt;\n  END LOOP;\n  FOR mv IN SELECT lot_id,sum(amount_cents)::integer amt FROM public.promoter_credit_movements WHERE spend_id=sp.id GROUP BY lot_id LOOP\n   UPDATE public.promoter_credit_ledger SET remaining_cents=remaining_cents+mv.amt WHERE id=mv.lot_id; tracked_purchase:=tracked_purchase+mv.amt;\n  END LOOP;\n  purchase_back:=greatest(-sp.amount_cents-bonus_back-tracked_purchase,0);\n  SELECT CASE WHEN bool_or(expires_at IS NULL) THEN NULL ELSE max(expires_at) END INTO exp FROM public.promoter_credit_ledger WHERE user_id=sp.user_id AND kind IN ('purchase','adjust') AND item_type IS DISTINCT FROM 'wallet_refund';\n  PERFORM set_config('app.wallet_refund','yes',true);\n  INSERT INTO public.promoter_credit_ledger(user_id,amount_cents,kind,item_type,item_id,note,created_by,remaining_cents,expires_at,purchased_credit_cents,promotional_bonus_cents) VALUES(sp.user_id,-sp.amount_cents,'adjust','wallet_refund',sp.id,'Estorno: '||replace(coalesce(sp.note,'Destaque de negócio'),'Destaque de negócio: ','')||' (rejeitado pela Curadoria)',auth.uid(),purchase_back,exp,tracked_purchase+purchase_back,bonus_back);\n  PERFORM set_config('app.wallet_refund','no',true);\n  total:=total-sp.amount_cents;\n END LOOP;\n RETURN total;\nEND $function$\n",
@@ -1476,6 +1590,12 @@
       "retorno": "void",
       "definicao": "CREATE OR REPLACE FUNCTION public.report_event(target_event_id uuid, report_reason text, report_description text DEFAULT NULL::text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n    INSERT INTO public.event_reports (event_id, user_id, reason, description)\n    VALUES (target_event_id, auth.uid(), report_reason, report_description);\n    \n    UPDATE public.submissions \n    SET report_count = report_count + 1\n    WHERE id = target_event_id;\n    \n    -- If report count exceeds a threshold, set to flagged\n    UPDATE public.submissions\n    SET moderation_status = 'flagged'\n    WHERE id = target_event_id AND report_count >= 5 AND moderation_status = 'approved';\nEND;\n$function$\n",
       "argumentos": "target_event_id uuid, report_reason text, report_description text DEFAULT NULL::text"
+    },
+    {
+      "nome": "request_ad_highlight_credits",
+      "retorno": "uuid",
+      "definicao": "CREATE OR REPLACE FUNCTION public.request_ad_highlight_credits(p_ad uuid, p_cycle integer, p_package uuid, p_price integer)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE uid uuid:=auth.uid(); a public.ads; v_order uuid;\nBEGIN\n IF uid IS NULL THEN RAISE EXCEPTION 'Entre na sua conta' USING ERRCODE='42501'; END IF;\n PERFORM pg_advisory_xact_lock(hashtextextended('anuncio:'||p_ad::text,0));\n SELECT * INTO a FROM public.ads WHERE id=p_ad AND user_id=uid AND workflow_stage='aguardando_saldo' AND status='pendente' AND review_cycle=p_cycle FOR UPDATE;\n IF NOT FOUND THEN RAISE EXCEPTION 'Anúncio ou ciclo indisponível' USING ERRCODE='42501'; END IF;\n IF NOT EXISTS (SELECT 1 FROM public.credit_packages WHERE id=p_package AND is_active AND price_cents=p_price AND price_cents>0 FOR SHARE) THEN RAISE EXCEPTION 'Confira o valor atualizado do pacote'; END IF;\n v_order:=public.request_credit_package(p_package);\n INSERT INTO public.ad_highlight_credit_orders(ad_id,review_cycle,order_id,user_id) VALUES(a.id,a.review_cycle,v_order,uid) ON CONFLICT DO NOTHING;\n RETURN v_order;\nEND $function$\n",
+      "argumentos": "p_ad uuid, p_cycle integer, p_package uuid, p_price integer"
     },
     {
       "nome": "request_ad_plan",
@@ -1540,7 +1660,7 @@
     {
       "nome": "resubmit_my_ad",
       "retorno": "jsonb",
-      "definicao": "CREATE OR REPLACE FUNCTION public.resubmit_my_ad(p_ad uuid, p_patch jsonb, p_free boolean DEFAULT false, p_submit boolean DEFAULT true)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE a public.ads; next_cycle integer; stage text; spent integer:=0;\nBEGIN\n IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Entre na sua conta' USING ERRCODE='42501'; END IF;\n PERFORM pg_advisory_xact_lock(hashtextextended('anuncio:'||p_ad::text,0));\n SELECT * INTO a FROM public.ads WHERE id=p_ad AND user_id=auth.uid() FOR UPDATE;\n IF NOT FOUND OR a.status<>'recusado' OR a.published_at IS NOT NULL THEN\n  RAISE EXCEPTION 'Somente seu anúncio rejeitado e nunca publicado pode ser reenviado' USING ERRCODE='42501';\n END IF;\n IF coalesce(p_patch,'{}'::jsonb)-ARRAY['title','description','category','price_cents','contact_whatsapp','city','neighborhood','photos','ad_type','event_date','event_location']<>'{}'::jsonb THEN\n  RAISE EXCEPTION 'Dados não permitidos para edição';\n END IF;\n next_cycle:=a.review_cycle+CASE WHEN p_submit AND (p_free OR a.curation_decision='rejeitado') THEN 1 ELSE 0 END;\n stage:=CASE WHEN NOT p_submit THEN 'aguardando_ajustes' ELSE 'aguardando_curadoria' END;\n IF p_submit AND p_free THEN PERFORM public.refund_rejected_wallet_ad(a.id); END IF;\n PERFORM set_config('app.owner_ad_resubmit',a.id::text,true);\n UPDATE public.ads SET\n  title=coalesce(p_patch->>'title',title),description=coalesce(p_patch->>'description',description),category=coalesce(p_patch->>'category',category),\n  price_cents=CASE WHEN p_patch ? 'price_cents' THEN (p_patch->>'price_cents')::integer ELSE price_cents END,\n  contact_whatsapp=coalesce(p_patch->>'contact_whatsapp',contact_whatsapp),city=CASE WHEN p_patch ? 'city' THEN p_patch->>'city' ELSE city END,\n  neighborhood=CASE WHEN p_patch ? 'neighborhood' THEN p_patch->>'neighborhood' ELSE neighborhood END,\n  photos=CASE WHEN p_free THEN ARRAY[]::text[] WHEN p_patch ? 'photos' THEN ARRAY(SELECT jsonb_array_elements_text(p_patch->'photos')) ELSE photos END,\n  ad_type=CASE WHEN p_free THEN 'gratuito' ELSE coalesce(p_patch->>'ad_type',ad_type) END,\n  event_date=CASE WHEN p_free THEN NULL WHEN p_patch ? 'event_date' THEN (p_patch->>'event_date')::timestamptz ELSE event_date END,\n  event_location=CASE WHEN p_free THEN NULL WHEN p_patch ? 'event_location' THEN p_patch->>'event_location' ELSE event_location END,\n  status=CASE WHEN p_submit THEN 'pendente' ELSE 'recusado' END,rejection_reason=CASE WHEN p_submit THEN NULL ELSE rejection_reason END,\n  is_highlight=false,highlight_until=NULL,highlight_plan_id=CASE WHEN p_free THEN NULL ELSE highlight_plan_id END,\n  product_id=CASE WHEN p_free THEN NULL ELSE product_id END,workflow_stage=stage,\n  financial_released_at=NULL,financial_released_by=NULL,curation_decision=CASE WHEN p_submit THEN NULL ELSE curation_decision END,\n  curation_note=CASE WHEN p_submit THEN NULL ELSE curation_note END,curation_decided_at=CASE WHEN p_submit THEN NULL ELSE curation_decided_at END,\n  curation_decided_by=CASE WHEN p_submit THEN NULL ELSE curation_decided_by END,review_cycle=next_cycle,\n  wallet_price_cents=CASE WHEN p_free OR next_cycle<>a.review_cycle THEN NULL ELSE wallet_price_cents END\n WHERE id=a.id;\n IF p_submit AND NOT p_free AND a.highlight_plan_id IS NOT NULL THEN spent:=public.debit_ad_wallet(a.id); END IF;\n INSERT INTO public.ad_review_history(ad_id,actor_id,action,note)\n VALUES(a.id,auth.uid(),'resubmit',CASE WHEN NOT p_submit THEN 'Rascunho de ajustes salvo' WHEN spent>0 THEN 'Reenviado com novo débito de destaque' ELSE 'Reenviado após ajustes; sem novo débito' END);\n INSERT INTO public.audit_logs(actor_id,action,resource_type,resource_id,previous_value,new_value)\n VALUES(auth.uid(),CASE WHEN p_submit THEN 'ad_owner_resubmitted' ELSE 'ad_owner_draft_saved' END,'ads',a.id::text,\n  jsonb_build_object('reason',a.rejection_reason,'status',a.status),jsonb_build_object('free',p_free,'submitted',p_submit,'stage',stage,'spent_cents',spent,'review_cycle',next_cycle));\n PERFORM set_config('app.owner_ad_resubmit','',true);\n RETURN jsonb_build_object('id',a.id,'status',CASE WHEN p_submit THEN 'pendente' ELSE 'recusado' END,'workflow_stage',stage,'spent_cents',spent,'review_cycle',next_cycle);\nEND $function$\n",
+      "definicao": "CREATE OR REPLACE FUNCTION public.resubmit_my_ad(p_ad uuid, p_patch jsonb, p_free boolean DEFAULT false, p_submit boolean DEFAULT true)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE a public.ads; next_cycle integer; stage text; spent integer:=0;\nBEGIN\n IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Entre na sua conta' USING ERRCODE='42501'; END IF;\n PERFORM pg_advisory_xact_lock(hashtextextended('anuncio:'||p_ad::text,0));\n SELECT * INTO a FROM public.ads WHERE id=p_ad AND user_id=auth.uid() FOR UPDATE;\n IF NOT FOUND OR a.status NOT IN ('recusado','ajustes') OR a.published_at IS NOT NULL THEN\n  RAISE EXCEPTION 'Somente seu anúncio rejeitado e nunca publicado pode ser reenviado' USING ERRCODE='42501';\n END IF;\n IF coalesce(p_patch,'{}'::jsonb)-ARRAY['title','description','category','price_cents','contact_whatsapp','city','neighborhood','photos','ad_type','event_date','event_location']<>'{}'::jsonb THEN\n  RAISE EXCEPTION 'Dados não permitidos para edição';\n END IF;\n next_cycle:=a.review_cycle+CASE WHEN p_submit AND (p_free OR a.curation_decision='rejeitado') THEN 1 ELSE 0 END;\n stage:=CASE WHEN NOT p_submit THEN 'aguardando_ajustes' ELSE 'aguardando_curadoria' END;\n IF p_submit AND p_free THEN PERFORM public.refund_rejected_wallet_ad(a.id); END IF;\n PERFORM set_config('app.owner_ad_resubmit',a.id::text,true);\n UPDATE public.ads SET\n  title=coalesce(p_patch->>'title',title),description=coalesce(p_patch->>'description',description),category=coalesce(p_patch->>'category',category),\n  price_cents=CASE WHEN p_patch ? 'price_cents' THEN (p_patch->>'price_cents')::integer ELSE price_cents END,\n  contact_whatsapp=coalesce(p_patch->>'contact_whatsapp',contact_whatsapp),city=CASE WHEN p_patch ? 'city' THEN p_patch->>'city' ELSE city END,\n  neighborhood=CASE WHEN p_patch ? 'neighborhood' THEN p_patch->>'neighborhood' ELSE neighborhood END,\n  photos=CASE WHEN p_free THEN ARRAY[]::text[] WHEN p_patch ? 'photos' THEN ARRAY(SELECT jsonb_array_elements_text(p_patch->'photos')) ELSE photos END,\n  ad_type=CASE WHEN p_free THEN 'gratuito' ELSE coalesce(p_patch->>'ad_type',ad_type) END,\n  event_date=CASE WHEN p_free THEN NULL WHEN p_patch ? 'event_date' THEN (p_patch->>'event_date')::timestamptz ELSE event_date END,\n  event_location=CASE WHEN p_free THEN NULL WHEN p_patch ? 'event_location' THEN p_patch->>'event_location' ELSE event_location END,\n  status=CASE WHEN p_submit THEN 'pendente' ELSE a.status END,rejection_reason=CASE WHEN p_submit THEN NULL ELSE rejection_reason END,adjustment_request=CASE WHEN p_submit THEN NULL ELSE adjustment_request END,\n  is_highlight=false,highlight_until=NULL,highlight_plan_id=CASE WHEN p_free THEN NULL ELSE highlight_plan_id END,\n  product_id=CASE WHEN p_free THEN NULL ELSE product_id END,workflow_stage=stage,\n  financial_released_at=NULL,financial_released_by=NULL,curation_decision=CASE WHEN p_submit THEN NULL ELSE curation_decision END,\n  curation_note=CASE WHEN p_submit THEN NULL ELSE curation_note END,curation_decided_at=CASE WHEN p_submit THEN NULL ELSE curation_decided_at END,\n  curation_decided_by=CASE WHEN p_submit THEN NULL ELSE curation_decided_by END,review_cycle=next_cycle,\n  wallet_price_cents=CASE WHEN p_free OR next_cycle<>a.review_cycle THEN NULL ELSE wallet_price_cents END\n WHERE id=a.id;\n IF p_submit AND NOT p_free AND a.highlight_plan_id IS NOT NULL THEN spent:=public.debit_ad_wallet(a.id); END IF;\n INSERT INTO public.ad_review_history(ad_id,actor_id,action,note)\n VALUES(a.id,auth.uid(),'resubmit',CASE WHEN NOT p_submit THEN 'Rascunho de ajustes salvo' WHEN spent>0 THEN 'Reenviado com novo débito de destaque' ELSE 'Reenviado após ajustes; sem novo débito' END);\n INSERT INTO public.audit_logs(actor_id,action,resource_type,resource_id,previous_value,new_value)\n VALUES(auth.uid(),CASE WHEN p_submit THEN 'ad_owner_resubmitted' ELSE 'ad_owner_draft_saved' END,'ads',a.id::text,\n  jsonb_build_object('reason',a.rejection_reason,'status',a.status),jsonb_build_object('free',p_free,'submitted',p_submit,'stage',stage,'spent_cents',spent,'review_cycle',next_cycle));\n PERFORM set_config('app.owner_ad_resubmit','',true);\n RETURN jsonb_build_object('id',a.id,'status',CASE WHEN p_submit THEN 'pendente' ELSE a.status END,'workflow_stage',stage,'spent_cents',spent,'review_cycle',next_cycle);\nEND $function$\n",
       "argumentos": "p_ad uuid, p_patch jsonb, p_free boolean DEFAULT false, p_submit boolean DEFAULT true"
     },
     {
@@ -1664,6 +1784,12 @@
       "argumentos": "p_slot integer, p_url text"
     },
     {
+      "nome": "set_new_event_package_expiration",
+      "retorno": "trigger",
+      "definicao": "CREATE OR REPLACE FUNCTION public.set_new_event_package_expiration()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_days integer;\nBEGIN\n IF NEW.highlight_package_id IN (\n  'b4600539-efc1-467d-8175-880aa7b91101', 'b4600539-efc1-467d-8175-880aa7b91102',\n  'b4600539-efc1-467d-8175-880aa7b91103', 'b4600539-efc1-467d-8175-880aa7b91104',\n  'b4600539-efc1-467d-8175-880aa7b91105', 'b4600539-efc1-467d-8175-880aa7b91106',\n  'b4600539-efc1-467d-8175-880aa7b91107'\n ) AND OLD.status = 'pendente' AND NEW.status = 'publicado'\n   AND NEW.curation_decision = 'aprovado' AND NEW.highlight_grant_type = 'paid' AND NEW.is_highlight THEN\n  SELECT duration_days INTO STRICT v_days FROM public.highlight_packages WHERE id = NEW.highlight_package_id;\n  NEW.highlight_starts_at := NEW.published_at;\n  NEW.highlight_until := NEW.highlight_starts_at + v_days * interval '24 hours';\n END IF;\n RETURN NEW;\nEND;\n$function$\n",
+      "argumentos": ""
+    },
+    {
       "nome": "set_submission_initial_status",
       "retorno": "trigger",
       "definicao": "CREATE OR REPLACE FUNCTION public.set_submission_initial_status()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$ BEGIN NEW.status:='pendente'; NEW.approved_at:=NULL; NEW.approved_by:=NULL; NEW.published_at:=NULL; NEW.curation_decision:=NULL; NEW.is_highlight:=false; NEW.highlight_hidden:=true; NEW.highlight_grant_type:=NULL; NEW.commercial_payment_instructions:=NULL; NEW.workflow_stage:='aguardando_curadoria'; NEW.review_cycle:=0; NEW.returned_draft:=NULL; RETURN NEW; END $function$\n",
@@ -1700,6 +1826,12 @@
       "argumentos": "p_days integer DEFAULT 30"
     },
     {
+      "nome": "submit_my_ad_highlight",
+      "retorno": "jsonb",
+      "definicao": "CREATE OR REPLACE FUNCTION public.submit_my_ad_highlight(p_ad uuid, p_cycle integer, p_plan uuid DEFAULT NULL::uuid, p_version timestamp with time zone DEFAULT NULL::timestamp with time zone, p_input jsonb DEFAULT NULL::jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE uid uuid:=auth.uid(); a public.ads; p public.ad_plans; q jsonb; spend uuid;\n old_flag text:=current_setting('app.ad_waiting_balance_write',true);\nBEGIN\n IF uid IS NULL OR NOT (public.is_promotor(uid) OR public.is_admin_or_master(uid)) OR p_ad IS NULL OR p_cycle IS NULL OR p_cycle<0 OR (p_plan IS NULL) <> (p_version IS NULL) THEN\n  RAISE EXCEPTION 'Envio de anúncio indisponível' USING ERRCODE='42501';\n END IF;\n PERFORM pg_advisory_xact_lock(hashtextextended('anuncio:'||p_ad::text,0));\n SELECT * INTO a FROM public.ads WHERE id=p_ad FOR UPDATE;\n IF a.id IS NOT NULL AND (a.user_id<>uid OR a.review_cycle<>p_cycle OR a.waiting_plan_id IS NULL) THEN\n  RAISE EXCEPTION 'Anúncio ou ciclo indisponível' USING ERRCODE='42501';\n END IF;\n IF a.id IS NOT NULL AND a.workflow_stage <> 'aguardando_saldo' THEN RETURN public.my_ad_highlight_quote(p_ad); END IF;\n -- Lock the catalog entry before the wallet and hold it through debit.\n SELECT * INTO p FROM public.ad_plans WHERE id=coalesce(p_plan,a.waiting_plan_id) FOR SHARE;\n PERFORM pg_advisory_xact_lock(hashtext('credits:'||uid::text));\n PERFORM set_config('app.ad_waiting_balance_write','yes',true);\n IF a.id IS NULL THEN\n  IF p_cycle<>0 OR p_plan IS NULL OR p_input IS NULL OR jsonb_typeof(p_input)<>'object'\n    OR (p_input-ARRAY['title','description','category','price_cents','contact_whatsapp','city','neighborhood','photos','event_date','ad_type']) <> '{}'::jsonb THEN\n   RAISE EXCEPTION 'Dados de anúncio inválidos' USING ERRCODE='22023';\n  END IF;\n  INSERT INTO public.ads(id,user_id,title,description,category,price_cents,contact_whatsapp,city,neighborhood,photos,event_date,ad_type,\n    waiting_plan_id,waiting_plan_version,waiting_plan_name,waiting_plan_cost)\n  VALUES(p_ad,uid,coalesce(p_input->>'title',''),coalesce(p_input->>'description',''),coalesce(p_input->>'category',''),(p_input->>'price_cents')::integer,\n    coalesce(p_input->>'contact_whatsapp',''),p_input->>'city',p_input->>'neighborhood',\n    ARRAY(SELECT jsonb_array_elements_text(coalesce(p_input->'photos','[]'::jsonb))), (p_input->>'event_date')::timestamptz,'destaque',\n    p_plan,p_version,p.name,p.price_cents);\n  UPDATE public.ads SET workflow_stage='aguardando_saldo',highlight_plan_id=p.id WHERE id=p_ad RETURNING * INTO a;\n ELSIF p_input IS NULL AND p_plan IS NOT NULL AND p.id IS NOT NULL AND p.is_active AND p.price_cents>0 AND p.updated_at=p_version THEN\n  UPDATE public.ads SET highlight_plan_id=p.id,waiting_plan_id=p.id,waiting_plan_version=p.updated_at,waiting_plan_name=p.name,waiting_plan_cost=p.price_cents WHERE id=p_ad RETURNING * INTO a;\n END IF;\n q := public.my_ad_highlight_quote(p_ad);\n -- A replay of creation can recover the quote but never charge a saved draft.\n IF a.workflow_stage='aguardando_saldo' AND p_input IS NOT NULL AND a.id=p_ad AND NOT (p_plan=a.waiting_plan_id AND p_version=a.waiting_plan_version) THEN\n  q:=jsonb_set(q,'{outcome}','\"confirm_plan\"'::jsonb);\n END IF;\n IF p_plan IS NOT NULL AND (p.id IS NULL OR NOT p.is_active OR p.price_cents<=0 OR p.updated_at IS DISTINCT FROM p_version) THEN\n  q:=jsonb_set(q,'{outcome}','\"confirm_plan\"'::jsonb);\n END IF;\n IF q->>'outcome'='waiting' AND (q->>'missing_cents')::bigint=0 AND (p_input IS NULL OR a.id=p_ad AND a.created_at=now()) THEN\n  IF a.status <> 'pendente' OR a.curation_decision IS NOT NULL OR a.published_at IS NOT NULL OR a.review_cycle<>p_cycle\n     OR a.highlight_plan_id IS DISTINCT FROM p.id OR p.id IS NULL OR NOT p.is_active OR p.updated_at IS DISTINCT FROM a.waiting_plan_version OR p.price_cents IS DISTINCT FROM a.waiting_plan_cost THEN\n   RAISE EXCEPTION 'O anúncio ou o plano mudou; confira antes de tentar novamente' USING ERRCODE='22023';\n  END IF;\n  spend := public.debit_promoter_wallet(uid,'anuncio',a.id,p.price_cents,a.title,p.name,a.review_cycle,p.id);\n  IF NOT EXISTS (SELECT 1 FROM public.promoter_credit_ledger l WHERE l.id=spend AND l.user_id=uid AND l.kind='spend' AND l.item_type='anuncio' AND l.item_id=a.id AND l.review_cycle=a.review_cycle AND l.ad_plan_id=p.id AND l.amount_cents=-p.price_cents) THEN\n   RAISE EXCEPTION 'Débito do ciclo não corresponde ao plano';\n  END IF;\n  UPDATE public.ads SET workflow_stage='aguardando_curadoria',wallet_price_cents=p.price_cents WHERE id=a.id;\n  INSERT INTO public.ad_review_history(ad_id,actor_id,action,note) VALUES(a.id,uid,'resubmit','Destaque debitado; aguardando Curadoria');\n  q:=public.my_ad_highlight_quote(p_ad);\n END IF;\n PERFORM set_config('app.ad_waiting_balance_write',coalesce(old_flag,''),true);\n RETURN q;\nEND $function$\n",
+      "argumentos": "p_ad uuid, p_cycle integer, p_plan uuid DEFAULT NULL::uuid, p_version timestamp with time zone DEFAULT NULL::timestamp with time zone, p_input jsonb DEFAULT NULL::jsonb"
+    },
+    {
       "nome": "sync_admin_pin_to_user_pin",
       "retorno": "trigger",
       "definicao": "CREATE OR REPLACE FUNCTION public.sync_admin_pin_to_user_pin()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n  IF NEW.pin_hash IS NOT NULL AND length(NEW.pin_hash) >= 20 THEN\n    INSERT INTO public.user_pins (user_id, pin_hash, last_changed_at)\n    VALUES (NEW.user_id, NEW.pin_hash, now())\n    ON CONFLICT (user_id) DO UPDATE\n      SET pin_hash = EXCLUDED.pin_hash, last_changed_at = now(), updated_at = now();\n  END IF;\n  RETURN NEW;\nEND;\n$function$\n",
@@ -1720,7 +1852,7 @@
     {
       "nome": "sync_finance_payment_workflow",
       "retorno": "trigger",
-      "definicao": "CREATE OR REPLACE FUNCTION public.sync_finance_payment_workflow()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n INSERT INTO public.finance_workflow(item_type,item_id,status) VALUES(NEW.item_type,NEW.item_id,'paid') ON CONFLICT(item_type,item_id) DO UPDATE SET status=CASE WHEN finance_workflow.status='pending' THEN 'paid' ELSE finance_workflow.status END,updated_at=now();\n RETURN NEW;\nEND $function$\n",
+      "definicao": "CREATE OR REPLACE FUNCTION public.sync_finance_payment_workflow()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n  -- Credit packages are reconciled on credit_purchase_orders by finance_settle_credit_package.\n  IF NEW.item_type = 'credit_package' THEN\n    RETURN NEW;\n  END IF;\n  INSERT INTO public.finance_workflow(item_type,item_id,status) VALUES(NEW.item_type,NEW.item_id,'paid') ON CONFLICT(item_type,item_id) DO UPDATE SET status=CASE WHEN finance_workflow.status='pending' THEN 'paid' ELSE finance_workflow.status END,updated_at=now();\n  RETURN NEW;\nEND\n$function$\n",
       "argumentos": ""
     },
     {
@@ -1990,6 +2122,107 @@
         {
           "nome": "outcome",
           "nulo": "YES",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        }
+      ]
+    },
+    {
+      "tabela": "ad_highlight_credit_orders",
+      "colunas": [
+        {
+          "nome": "ad_id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "review_cycle",
+          "nulo": "NO",
+          "tipo": "integer",
+          "default": null,
+          "tipo_udt": "int4"
+        },
+        {
+          "nome": "order_id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "user_id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "created_at",
+          "nulo": "NO",
+          "tipo": "timestamp with time zone",
+          "default": "now()",
+          "tipo_udt": "timestamptz"
+        }
+      ]
+    },
+    {
+      "tabela": "ad_moderation_history",
+      "colunas": [
+        {
+          "nome": "id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": "gen_random_uuid()",
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "ad_id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "actor_id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "created_at",
+          "nulo": "NO",
+          "tipo": "timestamp with time zone",
+          "default": "clock_timestamp()",
+          "tipo_udt": "timestamptz"
+        },
+        {
+          "nome": "action",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "observations",
+          "nulo": "YES",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "previous_status",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "decision",
+          "nulo": "NO",
           "tipo": "text",
           "default": null,
           "tipo_udt": "text"
@@ -2619,6 +2852,41 @@
         },
         {
           "nome": "wallet_price_cents",
+          "nulo": "YES",
+          "tipo": "integer",
+          "default": null,
+          "tipo_udt": "int4"
+        },
+        {
+          "nome": "adjustment_request",
+          "nulo": "YES",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "waiting_plan_id",
+          "nulo": "YES",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "waiting_plan_version",
+          "nulo": "YES",
+          "tipo": "timestamp with time zone",
+          "default": null,
+          "tipo_udt": "timestamptz"
+        },
+        {
+          "nome": "waiting_plan_name",
+          "nulo": "YES",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "waiting_plan_cost",
           "nulo": "YES",
           "tipo": "integer",
           "default": null,
@@ -7001,6 +7269,358 @@
       ]
     },
     {
+      "tabela": "marketing_contact_details",
+      "colunas": [
+        {
+          "nome": "subscriber_id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "styles",
+          "nulo": "NO",
+          "tipo": "ARRAY",
+          "default": "'{}'::text[]",
+          "tipo_udt": "_text"
+        },
+        {
+          "nome": "age",
+          "nulo": "YES",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "frequency",
+          "nulo": "YES",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "tags",
+          "nulo": "NO",
+          "tipo": "ARRAY",
+          "default": "'{}'::text[]",
+          "tipo_udt": "_text"
+        }
+      ]
+    },
+    {
+      "tabela": "marketing_dispatch_campaigns",
+      "colunas": [
+        {
+          "nome": "id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": "gen_random_uuid()",
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "name",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "segment_id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "channel",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "message",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "media_url",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": "''::text",
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "event_url",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": "''::text",
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "qr_url",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": "''::text",
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "scheduled_at",
+          "nulo": "YES",
+          "tipo": "timestamp with time zone",
+          "default": null,
+          "tipo_udt": "timestamptz"
+        },
+        {
+          "nome": "status",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": "'draft'::text",
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "created_at",
+          "nulo": "NO",
+          "tipo": "timestamp with time zone",
+          "default": "now()",
+          "tipo_udt": "timestamptz"
+        },
+        {
+          "nome": "updated_at",
+          "nulo": "NO",
+          "tipo": "timestamp with time zone",
+          "default": "now()",
+          "tipo_udt": "timestamptz"
+        },
+        {
+          "nome": "created_by",
+          "nulo": "YES",
+          "tipo": "uuid",
+          "default": "auth.uid()",
+          "tipo_udt": "uuid"
+        }
+      ]
+    },
+    {
+      "tabela": "marketing_dispatch_history",
+      "colunas": [
+        {
+          "nome": "id",
+          "nulo": "NO",
+          "tipo": "bigint",
+          "default": null,
+          "tipo_udt": "int8"
+        },
+        {
+          "nome": "campaign_id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "recipient_id",
+          "nulo": "YES",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "action",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "actor_id",
+          "nulo": "YES",
+          "tipo": "uuid",
+          "default": "auth.uid()",
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "created_at",
+          "nulo": "NO",
+          "tipo": "timestamp with time zone",
+          "default": "now()",
+          "tipo_udt": "timestamptz"
+        }
+      ]
+    },
+    {
+      "tabela": "marketing_dispatch_optouts",
+      "colunas": [
+        {
+          "nome": "channel",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "address",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "recipient_id",
+          "nulo": "YES",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "created_at",
+          "nulo": "NO",
+          "tipo": "timestamp with time zone",
+          "default": "now()",
+          "tipo_udt": "timestamptz"
+        }
+      ]
+    },
+    {
+      "tabela": "marketing_dispatch_recipients",
+      "colunas": [
+        {
+          "nome": "id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": "gen_random_uuid()",
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "campaign_id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "subscriber_id",
+          "nulo": "YES",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "address",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "token",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": "gen_random_uuid()",
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "state",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": "'pending'::text",
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "claimed_by",
+          "nulo": "YES",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "claimed_at",
+          "nulo": "YES",
+          "tipo": "timestamp with time zone",
+          "default": null,
+          "tipo_udt": "timestamptz"
+        },
+        {
+          "nome": "sent_at",
+          "nulo": "YES",
+          "tipo": "timestamp with time zone",
+          "default": null,
+          "tipo_udt": "timestamptz"
+        },
+        {
+          "nome": "delivered",
+          "nulo": "YES",
+          "tipo": "boolean",
+          "default": null,
+          "tipo_udt": "bool"
+        },
+        {
+          "nome": "read",
+          "nulo": "YES",
+          "tipo": "boolean",
+          "default": null,
+          "tipo_udt": "bool"
+        },
+        {
+          "nome": "clicked",
+          "nulo": "YES",
+          "tipo": "boolean",
+          "default": null,
+          "tipo_udt": "bool"
+        },
+        {
+          "nome": "replied",
+          "nulo": "YES",
+          "tipo": "boolean",
+          "default": null,
+          "tipo_udt": "bool"
+        }
+      ]
+    },
+    {
+      "tabela": "marketing_dispatch_segments",
+      "colunas": [
+        {
+          "nome": "id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": "gen_random_uuid()",
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "name",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "criteria",
+          "nulo": "NO",
+          "tipo": "jsonb",
+          "default": "'{}'::jsonb",
+          "tipo_udt": "jsonb"
+        },
+        {
+          "nome": "created_at",
+          "nulo": "NO",
+          "tipo": "timestamp with time zone",
+          "default": "now()",
+          "tipo_udt": "timestamptz"
+        },
+        {
+          "nome": "created_by",
+          "nulo": "YES",
+          "tipo": "uuid",
+          "default": "auth.uid()",
+          "tipo_udt": "uuid"
+        }
+      ]
+    },
+    {
       "tabela": "moderation_logs",
       "colunas": [
         {
@@ -10546,6 +11166,17 @@
       "roles": [
         "authenticated"
       ],
+      "using": "can_moderate_ads()",
+      "policy": "ad_moderation_history_select",
+      "tabela": "ad_moderation_history",
+      "comando": "SELECT",
+      "permissiva": "PERMISSIVE",
+      "with_check": null
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
       "using": "is_admin_or_master(auth.uid())",
       "policy": "ad_plans_admin_delete",
       "tabela": "ad_plans",
@@ -10635,11 +11266,22 @@
       "roles": [
         "authenticated"
       ],
-      "using": "((EXISTS ( SELECT 1\n   FROM ads a\n  WHERE ((a.id = ad_review_history.ad_id) AND (a.user_id = ( SELECT auth.uid() AS uid))))) OR can_release_ads(( SELECT auth.uid() AS uid)) OR can_read_finance(( SELECT auth.uid() AS uid)))",
+      "using": "((EXISTS ( SELECT 1\n   FROM ads a\n  WHERE ((a.id = ad_review_history.ad_id) AND (a.user_id = ( SELECT auth.uid() AS uid))))) OR ( SELECT can_moderate_ads() AS can_moderate_ads) OR can_read_finance(( SELECT auth.uid() AS uid)))",
       "policy": "ad_review_history_owner_or_curation_read",
       "tabela": "ad_review_history",
       "comando": "SELECT",
       "permissiva": "PERMISSIVE",
+      "with_check": null
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "using": "\nCASE\n    WHEN ((action = ANY (ARRAY['approve'::text, 'reject'::text, 'adjust'::text])) AND (note IS NOT NULL)) THEN ( SELECT can_moderate_ads() AS can_moderate_ads)\n    ELSE true\nEND",
+      "policy": "ad_review_history_private_curation_note",
+      "tabela": "ad_review_history",
+      "comando": "SELECT",
+      "permissiva": "RESTRICTIVE",
       "with_check": null
     },
     {
@@ -10690,8 +11332,8 @@
       "roles": [
         "authenticated"
       ],
-      "using": "is_admin_or_master(auth.uid())",
-      "policy": "ads_delete_admin",
+      "using": "is_master(auth.uid())",
+      "policy": "ads_delete_master",
       "tabela": "ads",
       "comando": "DELETE",
       "permissiva": "PERMISSIVE",
@@ -10701,34 +11343,12 @@
       "roles": [
         "authenticated"
       ],
-      "using": "((user_id = auth.uid()) AND (status <> 'publicado'::text))",
+      "using": "((user_id = auth.uid()) AND (status = ANY (ARRAY['pendente'::text, 'ajustes'::text, 'recusado'::text])))",
       "policy": "ads_delete_own",
       "tabela": "ads",
       "comando": "DELETE",
       "permissiva": "PERMISSIVE",
       "with_check": null
-    },
-    {
-      "roles": [
-        "authenticated"
-      ],
-      "using": "can_write_finance(auth.uid())",
-      "policy": "ads_finance_delete",
-      "tabela": "ads",
-      "comando": "DELETE",
-      "permissiva": "PERMISSIVE",
-      "with_check": null
-    },
-    {
-      "roles": [
-        "authenticated"
-      ],
-      "using": null,
-      "policy": "ads_finance_insert",
-      "tabela": "ads",
-      "comando": "INSERT",
-      "permissiva": "PERMISSIVE",
-      "with_check": "(can_write_finance(auth.uid()) AND (user_id = auth.uid()))"
     },
     {
       "roles": [
@@ -10745,30 +11365,19 @@
       "roles": [
         "authenticated"
       ],
-      "using": "can_write_finance(auth.uid())",
-      "policy": "ads_finance_update",
-      "tabela": "ads",
-      "comando": "UPDATE",
-      "permissiva": "PERMISSIVE",
-      "with_check": "can_write_finance(auth.uid())"
-    },
-    {
-      "roles": [
-        "authenticated"
-      ],
       "using": null,
       "policy": "ads_insert_promotor",
       "tabela": "ads",
       "comando": "INSERT",
       "permissiva": "PERMISSIVE",
-      "with_check": "((user_id = auth.uid()) AND (is_promotor(auth.uid()) OR is_admin_or_master(auth.uid())))"
+      "with_check": "((user_id = auth.uid()) AND (status = 'pendente'::text) AND (rejection_reason IS NULL) AND (adjustment_request IS NULL) AND (published_at IS NULL) AND (NOT is_highlight) AND (highlight_plan_id IS NULL) AND (highlight_until IS NULL) AND (views_count = 0) AND (is_promotor(auth.uid()) OR is_admin_or_master(auth.uid()) OR can_moderate_ads()))"
     },
     {
       "roles": [
         "authenticated"
       ],
-      "using": "(is_admin_or_master(( SELECT auth.uid() AS uid)) OR can_release_ads(( SELECT auth.uid() AS uid)))",
-      "policy": "ads_select_admin",
+      "using": "can_moderate_ads()",
+      "policy": "ads_select_moderator",
       "tabela": "ads",
       "comando": "SELECT",
       "permissiva": "PERMISSIVE",
@@ -10790,7 +11399,7 @@
         "anon",
         "authenticated"
       ],
-      "using": "((status = 'publicado'::text) AND (workflow_stage = 'publicado'::text) AND (curation_decision = 'aprovado'::text) AND ((highlight_plan_id IS NULL) OR (EXISTS ( SELECT 1\n   FROM promoter_credit_ledger l\n  WHERE ((l.kind = 'spend'::text) AND (l.item_type = 'anuncio'::text) AND (l.item_id = l.id) AND (l.review_cycle = l.review_cycle))))))",
+      "using": "ad_is_public(status, workflow_stage, curation_decision, highlight_plan_id, id, review_cycle)",
       "policy": "ads_select_published",
       "tabela": "ads",
       "comando": "SELECT",
@@ -10801,34 +11410,24 @@
       "roles": [
         "authenticated"
       ],
-      "using": "is_admin_or_master(auth.uid())",
-      "policy": "ads_update_admin",
-      "tabela": "ads",
-      "comando": "UPDATE",
-      "permissiva": "PERMISSIVE",
-      "with_check": "is_admin_or_master(auth.uid())"
-    },
-    {
-      "roles": [
-        "authenticated"
-      ],
-      "using": "((workflow_stage = 'aguardando_curadoria'::text) AND can_release_ads(( SELECT auth.uid() AS uid)))",
-      "policy": "ads_update_curation",
-      "tabela": "ads",
-      "comando": "UPDATE",
-      "permissiva": "PERMISSIVE",
-      "with_check": "can_release_ads(( SELECT auth.uid() AS uid))"
-    },
-    {
-      "roles": [
-        "authenticated"
-      ],
-      "using": "((user_id = auth.uid()) AND (status = ANY (ARRAY['pendente'::text, 'recusado'::text])))",
+      "using": "((user_id = auth.uid()) AND (status = ANY (ARRAY['pendente'::text, 'ajustes'::text, 'recusado'::text])))",
       "policy": "ads_update_own",
       "tabela": "ads",
       "comando": "UPDATE",
       "permissiva": "PERMISSIVE",
-      "with_check": "(user_id = auth.uid())"
+      "with_check": "((user_id = auth.uid()) AND (status = ANY (ARRAY['pendente'::text, 'ajustes'::text, 'recusado'::text])))"
+    },
+    {
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "((workflow_stage <> 'aguardando_saldo'::text) OR (user_id = ( SELECT auth.uid() AS uid)))",
+      "policy": "ads_waiting_balance_private",
+      "tabela": "ads",
+      "comando": "SELECT",
+      "permissiva": "RESTRICTIVE",
+      "with_check": null
     },
     {
       "roles": [
@@ -10862,6 +11461,28 @@
       "comando": "UPDATE",
       "permissiva": "PERMISSIVE",
       "with_check": "(user_id = auth.uid())"
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "using": "\nCASE\n    WHEN ((entity_table = 'ads'::text) AND (type = ANY (ARRAY['ad_curation_reject'::text, 'ad_curation_adjust'::text])) AND (body IS NOT NULL)) THEN ( SELECT can_moderate_ads() AS can_moderate_ads)\n    ELSE true\nEND",
+      "policy": "app_notifications_private_ad_curation_note",
+      "tabela": "app_notifications",
+      "comando": "SELECT",
+      "permissiva": "RESTRICTIVE",
+      "with_check": null
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "using": "\nCASE\n    WHEN ((entity_table = 'ads'::text) AND (type = ANY (ARRAY['ad_curation_reject'::text, 'ad_curation_adjust'::text])) AND (body IS NOT NULL)) THEN ( SELECT can_moderate_ads() AS can_moderate_ads)\n    ELSE true\nEND",
+      "policy": "app_notifications_private_ad_curation_note_update",
+      "tabela": "app_notifications",
+      "comando": "UPDATE",
+      "permissiva": "RESTRICTIVE",
+      "with_check": "\nCASE\n    WHEN ((entity_table = 'ads'::text) AND (type = ANY (ARRAY['ad_curation_reject'::text, 'ad_curation_adjust'::text])) AND (body IS NOT NULL)) THEN ( SELECT can_moderate_ads() AS can_moderate_ads)\n    ELSE true\nEND"
     },
     {
       "roles": [
@@ -11281,6 +11902,17 @@
       "tabela": "audit_logs",
       "comando": "SELECT",
       "permissiva": "PERMISSIVE",
+      "with_check": null
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "using": "\nCASE\n    WHEN ((resource_type = 'ads'::text) AND ((reason IS NOT NULL) OR ((previous_value ->> 'curation_note'::text) IS NOT NULL) OR ((new_value ->> 'curation_note'::text) IS NOT NULL) OR ((previous_value ->> 'rejection_reason'::text) IS NOT NULL) OR ((new_value ->> 'rejection_reason'::text) IS NOT NULL) OR ((previous_value ->> 'adjustment_request'::text) IS NOT NULL) OR ((new_value ->> 'adjustment_request'::text) IS NOT NULL) OR ((previous_value ->> 'returned_draft'::text) IS NOT NULL) OR ((new_value ->> 'returned_draft'::text) IS NOT NULL) OR ((action = ANY (ARRAY['ad_owner_resubmitted'::text, 'ad_owner_draft_saved'::text])) AND (((previous_value ->> 'reason'::text) IS NOT NULL) OR ((new_value ->> 'reason'::text) IS NOT NULL))))) THEN ( SELECT can_moderate_ads() AS can_moderate_ads)\n    ELSE true\nEND",
+      "policy": "audit_logs_private_ad_curation_note",
+      "tabela": "audit_logs",
+      "comando": "SELECT",
+      "permissiva": "RESTRICTIVE",
       "with_check": null
     },
     {
@@ -12378,6 +13010,72 @@
     },
     {
       "roles": [
+        "postgres"
+      ],
+      "using": "true",
+      "policy": "marketing_details_backend",
+      "tabela": "marketing_contact_details",
+      "comando": "ALL",
+      "permissiva": "PERMISSIVE",
+      "with_check": "true"
+    },
+    {
+      "roles": [
+        "postgres"
+      ],
+      "using": "true",
+      "policy": "marketing_campaigns_backend",
+      "tabela": "marketing_dispatch_campaigns",
+      "comando": "ALL",
+      "permissiva": "PERMISSIVE",
+      "with_check": "true"
+    },
+    {
+      "roles": [
+        "postgres"
+      ],
+      "using": "true",
+      "policy": "marketing_history_backend",
+      "tabela": "marketing_dispatch_history",
+      "comando": "ALL",
+      "permissiva": "PERMISSIVE",
+      "with_check": "true"
+    },
+    {
+      "roles": [
+        "postgres"
+      ],
+      "using": "true",
+      "policy": "marketing_optouts_backend",
+      "tabela": "marketing_dispatch_optouts",
+      "comando": "ALL",
+      "permissiva": "PERMISSIVE",
+      "with_check": "true"
+    },
+    {
+      "roles": [
+        "postgres"
+      ],
+      "using": "true",
+      "policy": "marketing_recipients_backend",
+      "tabela": "marketing_dispatch_recipients",
+      "comando": "ALL",
+      "permissiva": "PERMISSIVE",
+      "with_check": "true"
+    },
+    {
+      "roles": [
+        "postgres"
+      ],
+      "using": "true",
+      "policy": "marketing_segments_backend",
+      "tabela": "marketing_dispatch_segments",
+      "comando": "ALL",
+      "permissiva": "PERMISSIVE",
+      "with_check": "true"
+    },
+    {
+      "roles": [
         "authenticated"
       ],
       "using": "has_permission(auth.uid(), 'events.approve'::text)",
@@ -13072,20 +13770,6 @@
     },
     {
       "acao": "EXECUTE FUNCTION audit_master_resource_change()",
-      "evento": "UPDATE",
-      "quando": "AFTER",
-      "tabela": "ad_plans",
-      "trigger": "audit_master_ad_plans"
-    },
-    {
-      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
-      "evento": "INSERT",
-      "quando": "AFTER",
-      "tabela": "ad_plans",
-      "trigger": "audit_master_ad_plans"
-    },
-    {
-      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
       "evento": "DELETE",
       "quando": "AFTER",
       "tabela": "ad_plans",
@@ -13095,12 +13779,26 @@
       "acao": "EXECUTE FUNCTION audit_master_resource_change()",
       "evento": "UPDATE",
       "quando": "AFTER",
+      "tabela": "ad_plans",
+      "trigger": "audit_master_ad_plans"
+    },
+    {
+      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
+      "evento": "INSERT",
+      "quando": "AFTER",
+      "tabela": "ad_plans",
+      "trigger": "audit_master_ad_plans"
+    },
+    {
+      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
+      "evento": "INSERT",
+      "quando": "AFTER",
       "tabela": "ad_products",
       "trigger": "audit_master_ad_products"
     },
     {
       "acao": "EXECUTE FUNCTION audit_master_resource_change()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "AFTER",
       "tabela": "ad_products",
       "trigger": "audit_master_ad_products"
@@ -13114,21 +13812,35 @@
     },
     {
       "acao": "EXECUTE FUNCTION sync_admin_pin_to_user_pin()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "AFTER",
       "tabela": "admin_configs",
       "trigger": "trg_sync_admin_pin_to_user_pin"
     },
     {
       "acao": "EXECUTE FUNCTION sync_admin_pin_to_user_pin()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "AFTER",
       "tabela": "admin_configs",
       "trigger": "trg_sync_admin_pin_to_user_pin"
+    },
+    {
+      "acao": "EXECUTE FUNCTION guard_ad_initial_review()",
+      "evento": "INSERT",
+      "quando": "BEFORE",
+      "tabela": "ads",
+      "trigger": "a_guard_ad_initial_review"
     },
     {
       "acao": "EXECUTE FUNCTION ads_guard_moderation_fields()",
       "evento": "UPDATE",
+      "quando": "BEFORE",
+      "tabela": "ads",
+      "trigger": "ads_guard_moderation"
+    },
+    {
+      "acao": "EXECUTE FUNCTION ads_guard_moderation_fields()",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "ads",
       "trigger": "ads_guard_moderation"
@@ -13142,6 +13854,13 @@
     },
     {
       "acao": "EXECUTE FUNCTION audit_master_resource_change()",
+      "evento": "UPDATE",
+      "quando": "AFTER",
+      "tabela": "ads",
+      "trigger": "audit_master_ads"
+    },
+    {
+      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
       "evento": "INSERT",
       "quando": "AFTER",
       "tabela": "ads",
@@ -13155,22 +13874,15 @@
       "trigger": "audit_master_ads"
     },
     {
-      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
-      "evento": "UPDATE",
-      "quando": "AFTER",
-      "tabela": "ads",
-      "trigger": "audit_master_ads"
-    },
-    {
       "acao": "EXECUTE FUNCTION guard_ad_campaign_configuration()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "ads",
       "trigger": "guard_ad_campaign_configuration"
     },
     {
       "acao": "EXECUTE FUNCTION guard_ad_campaign_configuration()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "ads",
       "trigger": "guard_ad_campaign_configuration"
@@ -13212,14 +13924,14 @@
     },
     {
       "acao": "EXECUTE FUNCTION preserve_rejected_ad_draft()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "ads",
       "trigger": "zzzz_preserve_rejected_ad_draft"
     },
     {
       "acao": "EXECUTE FUNCTION preserve_rejected_ad_draft()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "ads",
       "trigger": "zzzz_preserve_rejected_ad_draft"
@@ -13237,6 +13949,27 @@
       "quando": "BEFORE",
       "tabela": "ads",
       "trigger": "zzzzz_ad_workflow_guard"
+    },
+    {
+      "acao": "EXECUTE FUNCTION guard_ad_waiting_balance()",
+      "evento": "UPDATE",
+      "quando": "BEFORE",
+      "tabela": "ads",
+      "trigger": "zzzzzz_ad_waiting_balance_guard"
+    },
+    {
+      "acao": "EXECUTE FUNCTION guard_ad_waiting_balance()",
+      "evento": "INSERT",
+      "quando": "BEFORE",
+      "tabela": "ads",
+      "trigger": "zzzzzz_ad_waiting_balance_guard"
+    },
+    {
+      "acao": "EXECUTE FUNCTION redact_ad_curation_notification()",
+      "evento": "INSERT",
+      "quando": "BEFORE",
+      "tabela": "app_notifications",
+      "trigger": "redact_ad_curation_notification"
     },
     {
       "acao": "EXECUTE FUNCTION update_updated_at_column()",
@@ -13268,17 +14001,31 @@
     },
     {
       "acao": "EXECUTE FUNCTION guard_catalog_moderation()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "artist_media",
       "trigger": "a_guard_artist_media_moderation"
     },
     {
       "acao": "EXECUTE FUNCTION guard_catalog_moderation()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "artist_media",
       "trigger": "a_guard_artist_media_moderation"
+    },
+    {
+      "acao": "EXECUTE FUNCTION guard_artist_moderation()",
+      "evento": "UPDATE",
+      "quando": "BEFORE",
+      "tabela": "artist_profiles",
+      "trigger": "guard_artist_moderation"
+    },
+    {
+      "acao": "EXECUTE FUNCTION guard_artist_moderation()",
+      "evento": "INSERT",
+      "quando": "BEFORE",
+      "tabela": "artist_profiles",
+      "trigger": "guard_artist_moderation"
     },
     {
       "acao": "EXECUTE FUNCTION handle_updated_at()",
@@ -13289,14 +14036,14 @@
     },
     {
       "acao": "EXECUTE FUNCTION enforce_artist_representative_name()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "artist_profiles",
       "trigger": "trg_enforce_artist_representative_name"
     },
     {
       "acao": "EXECUTE FUNCTION enforce_artist_representative_name()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "artist_profiles",
       "trigger": "trg_enforce_artist_representative_name"
@@ -13324,14 +14071,14 @@
     },
     {
       "acao": "EXECUTE FUNCTION check_atrativo_category_restriction()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "atrativos",
       "trigger": "trg_atrativo_category_restriction"
     },
     {
       "acao": "EXECUTE FUNCTION check_atrativo_category_restriction()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "atrativos",
       "trigger": "trg_atrativo_category_restriction"
@@ -13352,13 +14099,6 @@
     },
     {
       "acao": "EXECUTE FUNCTION audit_master_resource_change()",
-      "evento": "UPDATE",
-      "quando": "AFTER",
-      "tabela": "business_pages",
-      "trigger": "audit_master_business_pages"
-    },
-    {
-      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
       "evento": "INSERT",
       "quando": "AFTER",
       "tabela": "business_pages",
@@ -13372,11 +14112,11 @@
       "trigger": "audit_master_business_pages"
     },
     {
-      "acao": "EXECUTE FUNCTION guard_business_page()",
-      "evento": "INSERT",
-      "quando": "BEFORE",
+      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
+      "evento": "UPDATE",
+      "quando": "AFTER",
       "tabela": "business_pages",
-      "trigger": "business_pages_guard"
+      "trigger": "audit_master_business_pages"
     },
     {
       "acao": "EXECUTE FUNCTION guard_business_page()",
@@ -13384,24 +14124,31 @@
       "quando": "BEFORE",
       "tabela": "business_pages",
       "trigger": "business_pages_guard"
+    },
+    {
+      "acao": "EXECUTE FUNCTION guard_business_page()",
+      "evento": "INSERT",
+      "quando": "BEFORE",
+      "tabela": "business_pages",
+      "trigger": "business_pages_guard"
+    },
+    {
+      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
+      "evento": "INSERT",
+      "quando": "AFTER",
+      "tabela": "business_promotions",
+      "trigger": "audit_master_business_promotions"
+    },
+    {
+      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
+      "evento": "UPDATE",
+      "quando": "AFTER",
+      "tabela": "business_promotions",
+      "trigger": "audit_master_business_promotions"
     },
     {
       "acao": "EXECUTE FUNCTION audit_master_resource_change()",
       "evento": "DELETE",
-      "quando": "AFTER",
-      "tabela": "business_promotions",
-      "trigger": "audit_master_business_promotions"
-    },
-    {
-      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
-      "evento": "UPDATE",
-      "quando": "AFTER",
-      "tabela": "business_promotions",
-      "trigger": "audit_master_business_promotions"
-    },
-    {
-      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
-      "evento": "INSERT",
       "quando": "AFTER",
       "tabela": "business_promotions",
       "trigger": "audit_master_business_promotions"
@@ -13457,14 +14204,14 @@
     },
     {
       "acao": "EXECUTE FUNCTION divulgadores_hash_cpf()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "divulgadores",
       "trigger": "trg_divulgadores_hash_cpf"
     },
     {
       "acao": "EXECUTE FUNCTION divulgadores_hash_cpf()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "divulgadores",
       "trigger": "trg_divulgadores_hash_cpf"
@@ -13492,17 +14239,24 @@
     },
     {
       "acao": "EXECUTE FUNCTION guard_report_verdict()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "event_reports",
       "trigger": "guard_report_verdict"
     },
     {
       "acao": "EXECUTE FUNCTION guard_report_verdict()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "event_reports",
       "trigger": "guard_report_verdict"
+    },
+    {
+      "acao": "EXECUTE FUNCTION promoter_reputation_changed()",
+      "evento": "DELETE",
+      "quando": "AFTER",
+      "tabela": "event_reports",
+      "trigger": "promoter_report_revalidation"
     },
     {
       "acao": "EXECUTE FUNCTION promoter_reputation_changed()",
@@ -13514,13 +14268,6 @@
     {
       "acao": "EXECUTE FUNCTION promoter_reputation_changed()",
       "evento": "INSERT",
-      "quando": "AFTER",
-      "tabela": "event_reports",
-      "trigger": "promoter_report_revalidation"
-    },
-    {
-      "acao": "EXECUTE FUNCTION promoter_reputation_changed()",
-      "evento": "DELETE",
       "quando": "AFTER",
       "tabela": "event_reports",
       "trigger": "promoter_report_revalidation"
@@ -13555,13 +14302,6 @@
     },
     {
       "acao": "EXECUTE FUNCTION block_event_finance_entries()",
-      "evento": "UPDATE",
-      "quando": "BEFORE",
-      "tabela": "finance_contracts",
-      "trigger": "block_event_finance_contracts"
-    },
-    {
-      "acao": "EXECUTE FUNCTION block_event_finance_entries()",
       "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "finance_contracts",
@@ -13570,27 +14310,34 @@
     {
       "acao": "EXECUTE FUNCTION block_event_finance_entries()",
       "evento": "UPDATE",
+      "quando": "BEFORE",
+      "tabela": "finance_contracts",
+      "trigger": "block_event_finance_contracts"
+    },
+    {
+      "acao": "EXECUTE FUNCTION block_event_finance_entries()",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "finance_workflow",
       "trigger": "block_event_finance_workflow"
     },
     {
       "acao": "EXECUTE FUNCTION block_event_finance_entries()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "finance_workflow",
       "trigger": "block_event_finance_workflow"
     },
     {
       "acao": "EXECUTE FUNCTION notify_highlight_catalog_change()",
-      "evento": "DELETE",
+      "evento": "INSERT",
       "quando": "AFTER",
       "tabela": "highlight_packages",
       "trigger": "highlight_catalog_changed"
     },
     {
       "acao": "EXECUTE FUNCTION notify_highlight_catalog_change()",
-      "evento": "INSERT",
+      "evento": "DELETE",
       "quando": "AFTER",
       "tabela": "highlight_packages",
       "trigger": "highlight_catalog_changed"
@@ -13611,14 +14358,14 @@
     },
     {
       "acao": "EXECUTE FUNCTION validate_event_package_configuration()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "highlight_packages",
       "trigger": "validate_event_package_configuration"
     },
     {
       "acao": "EXECUTE FUNCTION validate_event_package_configuration()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "highlight_packages",
       "trigger": "validate_event_package_configuration"
@@ -13646,24 +14393,17 @@
     },
     {
       "acao": "EXECUTE FUNCTION validate_highlight_payment_confirmation()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "highlight_payment_status",
       "trigger": "validate_highlight_payment_confirmation_trigger"
     },
     {
       "acao": "EXECUTE FUNCTION validate_highlight_payment_confirmation()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "highlight_payment_status",
       "trigger": "validate_highlight_payment_confirmation_trigger"
-    },
-    {
-      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
-      "evento": "DELETE",
-      "quando": "AFTER",
-      "tabela": "intranet_campaigns",
-      "trigger": "audit_master_intranet_campaigns"
     },
     {
       "acao": "EXECUTE FUNCTION audit_master_resource_change()",
@@ -13675,6 +14415,13 @@
     {
       "acao": "EXECUTE FUNCTION audit_master_resource_change()",
       "evento": "INSERT",
+      "quando": "AFTER",
+      "tabela": "intranet_campaigns",
+      "trigger": "audit_master_intranet_campaigns"
+    },
+    {
+      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
+      "evento": "DELETE",
       "quando": "AFTER",
       "tabela": "intranet_campaigns",
       "trigger": "audit_master_intranet_campaigns"
@@ -13716,28 +14463,28 @@
     },
     {
       "acao": "EXECUTE FUNCTION newsletter_subscribers_fill_phone()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "newsletter_subscribers",
       "trigger": "a_newsletter_subscribers_fill_phone"
     },
     {
       "acao": "EXECUTE FUNCTION newsletter_subscribers_fill_phone()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "newsletter_subscribers",
       "trigger": "a_newsletter_subscribers_fill_phone"
     },
     {
       "acao": "EXECUTE FUNCTION newsletter_subscribers_auto_tags()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "newsletter_subscribers",
       "trigger": "newsletter_subscribers_auto_tags"
     },
     {
       "acao": "EXECUTE FUNCTION newsletter_subscribers_auto_tags()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "newsletter_subscribers",
       "trigger": "newsletter_subscribers_auto_tags"
@@ -13751,28 +14498,28 @@
     },
     {
       "acao": "EXECUTE FUNCTION block_event_finance_entries()",
-      "evento": "INSERT",
+      "evento": "DELETE",
       "quando": "BEFORE",
       "tabela": "payment_records",
       "trigger": "block_event_payment_records"
     },
     {
       "acao": "EXECUTE FUNCTION block_event_finance_entries()",
-      "evento": "DELETE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "payment_records",
       "trigger": "block_event_payment_records"
     },
     {
       "acao": "EXECUTE FUNCTION guard_archived_event_payment()",
-      "evento": "DELETE",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "payment_records",
       "trigger": "guard_archived_event_payment"
     },
     {
       "acao": "EXECUTE FUNCTION guard_archived_event_payment()",
-      "evento": "UPDATE",
+      "evento": "DELETE",
       "quando": "BEFORE",
       "tabela": "payment_records",
       "trigger": "guard_archived_event_payment"
@@ -13821,6 +14568,13 @@
     },
     {
       "acao": "EXECUTE FUNCTION audit_master_resource_change()",
+      "evento": "UPDATE",
+      "quando": "AFTER",
+      "tabela": "portal_locations",
+      "trigger": "audit_master_portal_locations"
+    },
+    {
+      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
       "evento": "DELETE",
       "quando": "AFTER",
       "tabela": "portal_locations",
@@ -13834,13 +14588,6 @@
       "trigger": "audit_master_portal_locations"
     },
     {
-      "acao": "EXECUTE FUNCTION audit_master_resource_change()",
-      "evento": "UPDATE",
-      "quando": "AFTER",
-      "tabela": "portal_locations",
-      "trigger": "audit_master_portal_locations"
-    },
-    {
       "acao": "EXECUTE FUNCTION log_administrative_action()",
       "evento": "DELETE",
       "quando": "AFTER",
@@ -13849,28 +14596,28 @@
     },
     {
       "acao": "EXECUTE FUNCTION log_administrative_action()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "AFTER",
       "tabela": "profiles",
       "trigger": "audit_profiles_changes"
     },
     {
       "acao": "EXECUTE FUNCTION log_administrative_action()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "AFTER",
       "tabela": "profiles",
       "trigger": "audit_profiles_changes"
     },
     {
       "acao": "EXECUTE FUNCTION guard_password_change_flag()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "profiles",
       "trigger": "guard_password_change_flag"
     },
     {
       "acao": "EXECUTE FUNCTION guard_password_change_flag()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "profiles",
       "trigger": "guard_password_change_flag"
@@ -13898,28 +14645,28 @@
     },
     {
       "acao": "EXECUTE FUNCTION record_account_verification()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "profiles",
       "trigger": "record_account_verification"
     },
     {
       "acao": "EXECUTE FUNCTION record_account_verification()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "profiles",
       "trigger": "record_account_verification"
     },
     {
       "acao": "EXECUTE FUNCTION normalize_phone()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "profiles",
       "trigger": "tr_normalize_phone_profiles"
     },
     {
       "acao": "EXECUTE FUNCTION normalize_phone()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "profiles",
       "trigger": "tr_normalize_phone_profiles"
@@ -14045,38 +14792,31 @@
     },
     {
       "acao": "EXECUTE FUNCTION route_highlight_event_direct_curation()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "aaaa_highlight_event_direct_curation"
     },
     {
       "acao": "EXECUTE FUNCTION route_highlight_event_direct_curation()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "aaaa_highlight_event_direct_curation"
     },
     {
       "acao": "EXECUTE FUNCTION guard_wallet_event_state()",
-      "evento": "INSERT",
-      "quando": "BEFORE",
-      "tabela": "submissions",
-      "trigger": "ab_guard_wallet_event_state"
-    },
-    {
-      "acao": "EXECUTE FUNCTION guard_wallet_event_state()",
       "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "ab_guard_wallet_event_state"
     },
     {
-      "acao": "EXECUTE FUNCTION log_administrative_action()",
+      "acao": "EXECUTE FUNCTION guard_wallet_event_state()",
       "evento": "INSERT",
-      "quando": "AFTER",
+      "quando": "BEFORE",
       "tabela": "submissions",
-      "trigger": "audit_submissions_changes"
+      "trigger": "ab_guard_wallet_event_state"
     },
     {
       "acao": "EXECUTE FUNCTION log_administrative_action()",
@@ -14093,15 +14833,22 @@
       "trigger": "audit_submissions_changes"
     },
     {
+      "acao": "EXECUTE FUNCTION log_administrative_action()",
+      "evento": "INSERT",
+      "quando": "AFTER",
+      "tabela": "submissions",
+      "trigger": "audit_submissions_changes"
+    },
+    {
       "acao": "EXECUTE FUNCTION enforce_attraction_schedule_gap()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "enforce_attraction_schedule_gap_trigger"
     },
     {
       "acao": "EXECUTE FUNCTION enforce_attraction_schedule_gap()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "enforce_attraction_schedule_gap_trigger"
@@ -14143,14 +14890,14 @@
     },
     {
       "acao": "EXECUTE FUNCTION require_event_title_for_publication()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "require_event_title_for_publication"
     },
     {
       "acao": "EXECUTE FUNCTION require_event_title_for_publication()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "require_event_title_for_publication"
@@ -14171,14 +14918,14 @@
     },
     {
       "acao": "EXECUTE FUNCTION prevent_duplicate_event_start_at_same_establishment()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "submissions_prevent_duplicate_event_start"
     },
     {
       "acao": "EXECUTE FUNCTION prevent_duplicate_event_start_at_same_establishment()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "submissions_prevent_duplicate_event_start"
@@ -14199,28 +14946,28 @@
     },
     {
       "acao": "EXECUTE FUNCTION handle_event_automation()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "tr_event_automation"
     },
     {
       "acao": "EXECUTE FUNCTION handle_event_automation()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "tr_event_automation"
     },
     {
       "acao": "EXECUTE FUNCTION normalize_phone()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "tr_normalize_phone_submissions"
     },
     {
       "acao": "EXECUTE FUNCTION normalize_phone()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "tr_normalize_phone_submissions"
@@ -14262,14 +15009,14 @@
     },
     {
       "acao": "EXECUTE FUNCTION learn_entity_aliases()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "AFTER",
       "tabela": "submissions",
       "trigger": "zz_learn_entity_aliases"
     },
     {
       "acao": "EXECUTE FUNCTION learn_entity_aliases()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "AFTER",
       "tabela": "submissions",
       "trigger": "zz_learn_entity_aliases"
@@ -14310,15 +15057,22 @@
       "trigger": "zzzz_sync_curation_decision"
     },
     {
-      "acao": "EXECUTE FUNCTION guard_event_handoff()",
+      "acao": "EXECUTE FUNCTION set_new_event_package_expiration()",
       "evento": "UPDATE",
+      "quando": "BEFORE",
+      "tabela": "submissions",
+      "trigger": "zzzzz_set_new_event_package_expiration"
+    },
+    {
+      "acao": "EXECUTE FUNCTION guard_event_handoff()",
+      "evento": "INSERT",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "zzzzzz_guard_event_handoff"
     },
     {
       "acao": "EXECUTE FUNCTION guard_event_handoff()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "BEFORE",
       "tabela": "submissions",
       "trigger": "zzzzzz_guard_event_handoff"
@@ -14360,14 +15114,14 @@
     },
     {
       "acao": "EXECUTE FUNCTION ensure_master_pin_configured()",
-      "evento": "INSERT",
+      "evento": "UPDATE",
       "quando": "AFTER",
       "tabela": "user_roles",
       "trigger": "trg_ensure_master_pin_configured"
     },
     {
       "acao": "EXECUTE FUNCTION ensure_master_pin_configured()",
-      "evento": "UPDATE",
+      "evento": "INSERT",
       "quando": "AFTER",
       "tabela": "user_roles",
       "trigger": "trg_ensure_master_pin_configured"
@@ -14388,14 +15142,14 @@
     },
     {
       "acao": "EXECUTE FUNCTION audit_master_resource_change()",
-      "evento": "DELETE",
+      "evento": "UPDATE",
       "quando": "AFTER",
       "tabela": "whatsapp_templates",
       "trigger": "audit_master_whatsapp_templates"
     },
     {
       "acao": "EXECUTE FUNCTION audit_master_resource_change()",
-      "evento": "UPDATE",
+      "evento": "DELETE",
       "quando": "AFTER",
       "tabela": "whatsapp_templates",
       "trigger": "audit_master_whatsapp_templates"
@@ -14408,7 +15162,7 @@
       "trigger": "trg_whatsapp_templates_updated_at"
     }
   ],
-  "gerado_em": "2026-12-04T18:37:41.79054+00:00",
+  "gerado_em": "2026-12-07T16:11:57.912844+00:00",
   "rls_ativo": {
     "ads": true,
     "places": true,
@@ -14481,6 +15235,7 @@
     "password_reset_codes": true,
     "submission_atrativos": true,
     "account_link_requests": true,
+    "ad_moderation_history": true,
     "event_publication_log": true,
     "intranet_event_guests": true,
     "public_request_limits": true,
@@ -14497,13 +15252,20 @@
     "google_recovery_requests": true,
     "highlight_payment_status": true,
     "promoter_bonus_movements": true,
+    "marketing_contact_details": true,
     "promoter_credit_movements": true,
     "whatsapp_verification_log": true,
+    "ad_highlight_credit_orders": true,
     "highlight_catalog_revision": true,
+    "marketing_dispatch_history": true,
+    "marketing_dispatch_optouts": true,
     "password_recovery_requests": true,
     "submission_change_requests": true,
     "business_highlight_requests": true,
     "crm_notification_deliveries": true,
+    "marketing_dispatch_segments": true,
+    "marketing_dispatch_campaigns": true,
+    "marketing_dispatch_recipients": true,
     "divulgador_verification_challenges": true
   },
   "contagem_linhas": {
@@ -14514,13 +15276,13 @@
     "artistas": 0,
     "contatos": 0,
     "profiles": 22,
-    "app_roles": 0,
-    "atrativos": 251,
+    "app_roles": 1,
+    "atrativos": 270,
     "user_pins": 0,
-    "audit_logs": 3717,
+    "audit_logs": 4116,
     "user_roles": 25,
     "ad_products": 0,
-    "submissions": 240,
+    "submissions": 277,
     "app_settings": 1,
     "artist_media": 0,
     "divulgadores": 0,
@@ -14531,27 +15293,27 @@
     "app_user_roles": 0,
     "business_pages": 0,
     "entity_aliases": 8,
-    "flyer_read_log": 106,
+    "flyer_read_log": 125,
     "intranet_leads": 0,
     "user_favorites": 1,
     "app_permissions": 0,
     "artist_profiles": 0,
-    "auth_access_log": 165,
-    "credit_packages": 0,
+    "auth_access_log": 174,
+    "credit_packages": 4,
     "event_audit_log": 29,
     "finance_history": 23,
     "moderation_logs": 0,
     "payment_records": 8,
     "account_consents": 0,
-    "estabelecimentos": 171,
+    "estabelecimentos": 185,
     "event_day_limits": 0,
     "finance_expenses": 0,
     "finance_workflow": 9,
     "portal_locations": 0,
-    "system_telemetry": 4125,
+    "system_telemetry": 4570,
     "vip_interactions": 0,
     "ad_review_history": 0,
-    "app_notifications": 2498,
+    "app_notifications": 2946,
     "crm_notifications": 0,
     "finance_contracts": 16,
     "location_requests": 0,
@@ -14561,7 +15323,7 @@
     "admin_pin_sessions": 0,
     "event_removal_jobs": 1,
     "favorite_followups": 1,
-    "highlight_packages": 6,
+    "highlight_packages": 15,
     "intranet_campaigns": 0,
     "pin_reset_attempts": 0,
     "user_activity_logs": 0,
@@ -14576,16 +15338,17 @@
     "intranet_investments": 0,
     "intranet_kpi_targets": 0,
     "password_reset_codes": 0,
-    "submission_atrativos": 45,
+    "submission_atrativos": 62,
     "account_link_requests": 1,
+    "ad_moderation_history": 0,
     "event_publication_log": 0,
     "intranet_event_guests": 0,
-    "public_request_limits": 1104,
+    "public_request_limits": 1123,
     "segmentos_notificacao": 0,
     "credit_purchase_orders": 0,
     "finance_event_archives": 0,
-    "newsletter_subscribers": 0,
-    "promoter_credit_ledger": 14,
+    "newsletter_subscribers": 1,
+    "promoter_credit_ledger": 33,
     "whatsapp_verifications": 0,
     "flyer_engagement_events": 5,
     "intranet_campaign_daily": 0,
@@ -14593,14 +15356,21 @@
     "divulgador_bonus_invites": 4,
     "google_recovery_requests": 1,
     "highlight_payment_status": 0,
-    "promoter_bonus_movements": 9,
+    "promoter_bonus_movements": 28,
+    "marketing_contact_details": 0,
     "promoter_credit_movements": 0,
     "whatsapp_verification_log": 0,
+    "ad_highlight_credit_orders": 0,
     "highlight_catalog_revision": 1,
+    "marketing_dispatch_history": 0,
+    "marketing_dispatch_optouts": 0,
     "password_recovery_requests": 1,
     "submission_change_requests": 0,
     "business_highlight_requests": 0,
     "crm_notification_deliveries": 0,
+    "marketing_dispatch_segments": 0,
+    "marketing_dispatch_campaigns": 0,
+    "marketing_dispatch_recipients": 0,
     "divulgador_verification_challenges": 0
   },
   "chaves_primarias": [
@@ -14611,6 +15381,22 @@
     {
       "coluna": "id",
       "tabela": "account_link_requests"
+    },
+    {
+      "coluna": "ad_id",
+      "tabela": "ad_highlight_credit_orders"
+    },
+    {
+      "coluna": "review_cycle",
+      "tabela": "ad_highlight_credit_orders"
+    },
+    {
+      "coluna": "order_id",
+      "tabela": "ad_highlight_credit_orders"
+    },
+    {
+      "coluna": "id",
+      "tabela": "ad_moderation_history"
     },
     {
       "coluna": "id",
@@ -14649,11 +15435,11 @@
       "tabela": "app_permissions"
     },
     {
-      "coluna": "role_id",
+      "coluna": "permission_id",
       "tabela": "app_role_permissions"
     },
     {
-      "coluna": "permission_id",
+      "coluna": "role_id",
       "tabela": "app_role_permissions"
     },
     {
@@ -14665,11 +15451,11 @@
       "tabela": "app_settings"
     },
     {
-      "coluna": "role_id",
+      "coluna": "user_id",
       "tabela": "app_user_roles"
     },
     {
-      "coluna": "user_id",
+      "coluna": "role_id",
       "tabela": "app_user_roles"
     },
     {
@@ -14885,6 +15671,34 @@
       "tabela": "location_requests"
     },
     {
+      "coluna": "subscriber_id",
+      "tabela": "marketing_contact_details"
+    },
+    {
+      "coluna": "id",
+      "tabela": "marketing_dispatch_campaigns"
+    },
+    {
+      "coluna": "id",
+      "tabela": "marketing_dispatch_history"
+    },
+    {
+      "coluna": "channel",
+      "tabela": "marketing_dispatch_optouts"
+    },
+    {
+      "coluna": "address",
+      "tabela": "marketing_dispatch_optouts"
+    },
+    {
+      "coluna": "id",
+      "tabela": "marketing_dispatch_recipients"
+    },
+    {
+      "coluna": "id",
+      "tabela": "marketing_dispatch_segments"
+    },
+    {
       "coluna": "id",
       "tabela": "moderation_logs"
     },
@@ -14941,11 +15755,11 @@
       "tabela": "promotor_profiles"
     },
     {
-      "coluna": "fingerprint",
+      "coluna": "scope",
       "tabela": "public_request_limits"
     },
     {
-      "coluna": "scope",
+      "coluna": "fingerprint",
       "tabela": "public_request_limits"
     },
     {
@@ -15008,6 +15822,11 @@
   "chaves_estrangeiras": [
     {
       "coluna": "ad_id",
+      "tabela": "ad_highlight_credit_orders",
+      "referencia": "ads.id"
+    },
+    {
+      "coluna": "ad_id",
       "tabela": "ad_review_history",
       "referencia": "ads.id"
     },
@@ -15052,14 +15871,14 @@
       "referencia": "estabelecimentos.id"
     },
     {
-      "coluna": "business_id",
-      "tabela": "business_highlight_requests",
-      "referencia": "business_pages.id"
-    },
-    {
       "coluna": "promotion_id",
       "tabela": "business_highlight_requests",
       "referencia": "business_promotions.id"
+    },
+    {
+      "coluna": "business_id",
+      "tabela": "business_highlight_requests",
+      "referencia": "business_pages.id"
     },
     {
       "coluna": "business_id",
@@ -15152,6 +15971,41 @@
       "referencia": "submissions.id"
     },
     {
+      "coluna": "subscriber_id",
+      "tabela": "marketing_contact_details",
+      "referencia": "newsletter_subscribers.id"
+    },
+    {
+      "coluna": "segment_id",
+      "tabela": "marketing_dispatch_campaigns",
+      "referencia": "marketing_dispatch_segments.id"
+    },
+    {
+      "coluna": "campaign_id",
+      "tabela": "marketing_dispatch_history",
+      "referencia": "marketing_dispatch_campaigns.id"
+    },
+    {
+      "coluna": "recipient_id",
+      "tabela": "marketing_dispatch_history",
+      "referencia": "marketing_dispatch_recipients.id"
+    },
+    {
+      "coluna": "recipient_id",
+      "tabela": "marketing_dispatch_optouts",
+      "referencia": "marketing_dispatch_recipients.id"
+    },
+    {
+      "coluna": "campaign_id",
+      "tabela": "marketing_dispatch_recipients",
+      "referencia": "marketing_dispatch_campaigns.id"
+    },
+    {
+      "coluna": "subscriber_id",
+      "tabela": "marketing_dispatch_recipients",
+      "referencia": "newsletter_subscribers.id"
+    },
+    {
       "coluna": "interest_event_id",
       "tabela": "newsletter_subscribers",
       "referencia": "submissions.id"
@@ -15162,14 +16016,14 @@
       "referencia": "promoter_credit_ledger.id"
     },
     {
-      "coluna": "purchase_order_id",
-      "tabela": "promoter_credit_ledger",
-      "referencia": "credit_purchase_orders.id"
-    },
-    {
       "coluna": "submission_id",
       "tabela": "promoter_credit_ledger",
       "referencia": "submissions.id"
+    },
+    {
+      "coluna": "purchase_order_id",
+      "tabela": "promoter_credit_ledger",
+      "referencia": "credit_purchase_orders.id"
     },
     {
       "coluna": "ad_plan_id",
@@ -15182,14 +16036,14 @@
       "referencia": "promoter_credit_ledger.id"
     },
     {
-      "coluna": "atrativo_id",
-      "tabela": "submission_atrativos",
-      "referencia": "atrativos.id"
-    },
-    {
       "coluna": "submission_id",
       "tabela": "submission_atrativos",
       "referencia": "submissions.id"
+    },
+    {
+      "coluna": "atrativo_id",
+      "tabela": "submission_atrativos",
+      "referencia": "atrativos.id"
     },
     {
       "coluna": "submission_id",
@@ -15197,9 +16051,9 @@
       "referencia": "submissions.id"
     },
     {
-      "coluna": "artist_id",
+      "coluna": "atrativo_id",
       "tabela": "submissions",
-      "referencia": "artist_profiles.id"
+      "referencia": "atrativos.id"
     },
     {
       "coluna": "estabelecimento_id",
@@ -15207,14 +16061,14 @@
       "referencia": "estabelecimentos.id"
     },
     {
-      "coluna": "atrativo_id",
-      "tabela": "submissions",
-      "referencia": "atrativos.id"
-    },
-    {
       "coluna": "highlight_package_id",
       "tabela": "submissions",
       "referencia": "highlight_packages.id"
+    },
+    {
+      "coluna": "artist_id",
+      "tabela": "submissions",
+      "referencia": "artist_profiles.id"
     },
     {
       "coluna": "event_id",
@@ -15233,5 +16087,5 @@
     }
   ],
   "triggers_auth_users": [],
-  "geckoai_sincronizado_em": "2026-12-04T18:37:44.074Z"
+  "geckoai_sincronizado_em": "2026-12-07T16:11:59.323Z"
 }
