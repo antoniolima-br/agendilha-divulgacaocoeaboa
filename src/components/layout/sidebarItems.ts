@@ -182,6 +182,13 @@ export const sidebarConfig: SidebarSection[] = [
         roles: ["admin", "master"] 
       },
       {
+        id: "marketing_dispatch",
+        label: "Base e Disparos",
+        path: ROUTES.MARKETING_DISPATCH,
+        icon: Megaphone,
+        roles: ["admin", "master"]
+      },
+      {
         id: "agenda_informa",
         label: "AgendIlha Informa",
         path: ROUTES.ADMIN_AGENDA_INFORMA,

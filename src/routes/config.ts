@@ -6,6 +6,8 @@ export const ROUTES = {
   CONFIGURAR_ARTISTA: "/configurar-artista",
   ENVIAR_EVENTO: "/enviar-evento",
   EVENTOS: "/eventos",
+  MARKETING_DISPATCH: "/marketing/base-e-disparos",
+  MARKETING_UNSUBSCRIBE: "/marketing/descadastro/:token",
   EXPLORAR: "/explorar",
   ARTISTA_PROFILE: "/artista/:id",
   EVENTO_DETAIL: "/evento/:slug",

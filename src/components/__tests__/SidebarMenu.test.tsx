@@ -13,6 +13,7 @@ const { financeAccess, divulgadorStatus } = vi.hoisted(() => ({
 }));
 vi.mock("@/data/useCreditAccount", () => ({ useFinanceCreditAccess: financeAccess }));
 vi.mock("@/data/useAds", () => ({ useAdModerationAccess: vi.fn() }));
+vi.mock("@/data/marketingDispatch", () => ({ useMarketingAccess: () => ({ data: false }) }));
 
 // Mock hooks
 vi.mock("@/data/useDivulgadorStatus", () => ({ useDivulgadorStatus: divulgadorStatus }));

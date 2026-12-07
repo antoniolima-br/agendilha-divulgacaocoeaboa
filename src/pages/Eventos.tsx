@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
+import { ROUTES } from "@/routes/config";
+import { useMarketingAccess } from "@/data/marketingDispatch";
 import { useAppPermissions as usePermissions } from "@/hooks/usePermissions";
 import { useSubmissions as useSubmissionsQuery } from "@/data";
 import { Button } from "@/components/ui/button";
@@ -28,10 +30,13 @@ import { PublicationLogTable } from "@/components/events-admin/PublicationLogTab
 import { LoadingState } from "@/components/ui/LoadingState";
 import { PublishBlockDialog, type PublishBlockInfo } from "@/components/events-admin/PublishBlockDialog";
 
+const emptySubmissions: Submission[] = [];
+
 export default function Eventos() {
   const { user, isAdmin, loading: authLoading } = useAuth();
+  const { data: canAccessMarketing } = useMarketingAccess(user?.id);
   const permissions = usePermissions();
-  const { data: fetchedSubmissions = [], isLoading: loading } =
+  const { data: fetchedSubmissions = emptySubmissions, isLoading: loading } =
     useSubmissionsQuery<Submission>({}, { enabled: !!user });
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   useEffect(() => { setSubmissions(fetchedSubmissions); }, [fetchedSubmissions]);
@@ -40,7 +45,8 @@ export default function Eventos() {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [editorialFilter, setEditorialFilter] = useState<string>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState("pending");
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(() => searchParams.get("aba") === "marketing" ? "marketing" : "pending");
   const [publishBlock, setPublishBlock] = useState<PublishBlockInfo | null>(null);
 
   const { auditLogs, fetchAuditLog } = useAuditLogs();
@@ -334,6 +340,18 @@ export default function Eventos() {
         </TabsContent>
 
         <TabsContent value="marketing" className="space-y-6">
+          {canAccessMarketing && <Card>
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
+              <div className="space-y-1">
+                <h3 className="flex items-center gap-2 font-bold"><Megaphone className="h-5 w-5 text-primary" /> Base e Disparos</h3>
+                <p className="text-sm text-muted-foreground">Organize a Base VIP e programe envios por WhatsApp e e-mail.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild><Link to={ROUTES.MARKETING_DISPATCH}>Base VIP</Link></Button>
+                <Button variant="outline" asChild><Link to={`${ROUTES.MARKETING_DISPATCH}?aba=disparos`}>Disparos e envios</Link></Button>
+              </div>
+            </CardContent>
+          </Card>}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <Card>
               <CardContent className="p-5 space-y-4">

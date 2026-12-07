@@ -29,6 +29,8 @@ const AdminReports = lazy(() => import("./pages/AdminReports"));
 const AdminEvents = lazy(() => import("./pages/AdminEvents"));
 const AgendaCultural = lazy(() => import("./pages/AgendaCultural"));
 const Eventos = lazy(() => import("./pages/Eventos"));
+const MarketingDispatch = lazy(() => import("./pages/MarketingDispatch"));
+const MarketingUnsubscribe = lazy(() => import("./pages/MarketingUnsubscribe"));
 const Explorar = lazy(() => import("./pages/Explorar"));
 const AdminCollaborators = lazy(() => import("./pages/AdminCollaborators"));
 const AdminMaster = lazy(() => import("./pages/AdminMaster"));
@@ -186,6 +188,8 @@ export const AppRoutes = () => (
         <Route path={ROUTES.LANDING} element={<Landing />} />
         <Route path={ROUTES.EXPLORAR} element={<Explorar />} />
         <Route path={ROUTES.EVENTO_IMPRIMIR} element={<PrintEvent />} />
+        <Route path={ROUTES.MARKETING_UNSUBSCRIBE} element={<MarketingUnsubscribe />} />
+        <Route path={ROUTES.MARKETING_DISPATCH} element={<ProtectedRoute><AppShell showSidebar={true} maxWidth="xl"><MarketingDispatch /></AppShell></ProtectedRoute>} />
 
         {/* Cadastro por perfil (sem AppShell, fullscreen mobile-first) */}
         <Route path={ROUTES.CADASTRO} element={<CadastroEscolha />} />
