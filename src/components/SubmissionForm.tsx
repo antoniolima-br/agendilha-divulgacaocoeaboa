@@ -942,16 +942,18 @@ export default function SubmissionForm() {
                 Continuar <ArrowRight className="h-4 w-4" />
               </Button>
             ) : (
-              <Button
+              <button
                 type="submit"
-                variant={null}
                 disabled={submitting}
-                className="gap-2 min-h-12 h-auto px-4 sm:px-6 font-semibold bg-amber-300 enabled:hover:bg-amber-400 disabled:bg-amber-200 disabled:opacity-100"
-                style={{ color: "#0B1020" }}
+                className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-semibold min-h-12 h-auto px-4 py-2 sm:px-6 bg-amber-300 transition-colors enabled:hover:bg-amber-400 disabled:pointer-events-none disabled:bg-amber-200 disabled:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background"
               >
-                {submitting ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" stroke="currentColor" /> : <Send aria-hidden="true" className="h-4 w-4" stroke="currentColor" />}
-                <span>Enviar</span>
-              </Button>
+                {submitting ? (
+                  <Loader2 aria-hidden="true" className="pointer-events-none h-4 w-4 shrink-0 animate-spin" stroke="#1A1A1A" />
+                ) : (
+                  <Send aria-hidden="true" className="pointer-events-none h-4 w-4 shrink-0" stroke="#1A1A1A" />
+                )}
+                <span style={{ color: "#1A1A1A", WebkitTextFillColor: "#1A1A1A" }}>Enviar</span>
+              </button>
             )}
           </div>
         </form>
