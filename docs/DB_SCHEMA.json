@@ -892,14 +892,14 @@
     {
       "nome": "has_role",
       "retorno": "boolean",
-      "definicao": "CREATE OR REPLACE FUNCTION public.has_role(_user_id uuid, _role text)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT public.may_inspect_account_access(_user_id) AND EXISTS (\n    SELECT 1 FROM public.user_roles\n    WHERE user_id = _user_id\n      AND (role::text = _role OR role::text = 'master')\n  );\n$function$\n",
-      "argumentos": "_user_id uuid, _role text"
+      "definicao": "CREATE OR REPLACE FUNCTION public.has_role(_user_id uuid, _role app_role)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT public.may_inspect_account_access(_user_id) AND EXISTS (\n    SELECT 1 FROM public.user_roles\n    WHERE user_id = _user_id\n      AND (role = _role OR role = 'master'::public.app_role)\n  );\n$function$\n",
+      "argumentos": "_user_id uuid, _role app_role"
     },
     {
       "nome": "has_role",
       "retorno": "boolean",
-      "definicao": "CREATE OR REPLACE FUNCTION public.has_role(_user_id uuid, _role app_role)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT public.may_inspect_account_access(_user_id) AND EXISTS (\n    SELECT 1 FROM public.user_roles\n    WHERE user_id = _user_id\n      AND (role = _role OR role = 'master'::public.app_role)\n  );\n$function$\n",
-      "argumentos": "_user_id uuid, _role app_role"
+      "definicao": "CREATE OR REPLACE FUNCTION public.has_role(_user_id uuid, _role text)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT public.may_inspect_account_access(_user_id) AND EXISTS (\n    SELECT 1 FROM public.user_roles\n    WHERE user_id = _user_id\n      AND (role::text = _role OR role::text = 'master')\n  );\n$function$\n",
+      "argumentos": "_user_id uuid, _role text"
     },
     {
       "nome": "home_free_events",
@@ -1232,6 +1232,12 @@
       "argumentos": "p_value text"
     },
     {
+      "nome": "marketing_results",
+      "retorno": "jsonb",
+      "definicao": "CREATE OR REPLACE FUNCTION public.marketing_results(p_action text, p_data jsonb DEFAULT '{}'::jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  today date := (now() AT TIME ZONE 'America/Sao_Paulo')::date;\n  first_day date;\n  last_day date;\n  current_items jsonb;\n  current_rows jsonb;\n  line jsonb;\n  entity_id uuid;\n  metric_day date;\n  metric_channel text;\n  metric_name text;\n  metric_value jsonb;\n  stored jsonb;\n  touched integer := 0;\nBEGIN\n  IF NOT public.marketing_dispatch_allowed() THEN\n    RAISE EXCEPTION 'Acesso ao Marketing não autorizado.' USING ERRCODE = '42501';\n  END IF;\n\n  IF p_action = 'workspace' THEN\n    first_day := (p_data->>'start')::date;\n    last_day := (p_data->>'end')::date;\n    IF first_day IS NULL OR last_day IS NULL OR last_day < first_day OR last_day - first_day > 731 THEN\n      RAISE EXCEPTION 'Informe um intervalo válido.';\n    END IF;\n    WITH events AS (\n      SELECT s.*, CASE WHEN s.date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}($|T| )' THEN left(s.date,10)\n        WHEN s.date ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' THEN substring(s.date,7,4)||'-'||substring(s.date,4,2)||'-'||left(s.date,2) END AS event_day\n      FROM public.submissions s WHERE s.deleted_at IS NULL AND s.status NOT IN ('rejected','rejeitado')\n    ), items AS (\n      SELECT jsonb_build_object('kind','evento','id',s.id,'title',s.event_title,'style',nullif(btrim(s.atrativo_style),''),'flyer',s.image_url,\n        'event_day',s.event_day,'end_day',coalesce(s.event_end_date::text,s.event_day),\n        'active',s.status IN ('approved','aprovado','published','publicado'), 'ongoing',false,\n        'pending',s.editorial_status::text IN ('flyer_aprovado','pronto_divulgar','agendado'),\n        'planning_day',coalesce((coalesce(s.scheduled_for_at,s.scheduled_at) AT TIME ZONE 'America/Sao_Paulo')::date::text,s.event_day)) AS item FROM events s\n      UNION ALL\n      SELECT jsonb_build_object('kind','campanha','id',c.id,'title',c.name,'style',NULL::text,\n        'flyer',CASE WHEN c.media_url ~* '\\.(jpg|jpeg|png|webp|gif|avif)([?#]|$)' THEN c.media_url END,\n        'event_day',NULL::text,'end_day',NULL::text,'active',false,'ongoing',c.status IN ('scheduled','sent'),\n        'pending',c.status IN ('review','scheduled'),\n        'planning_day',(coalesce(c.scheduled_at,c.created_at) AT TIME ZONE 'America/Sao_Paulo')::date) FROM public.marketing_dispatch_campaigns c\n    ) SELECT coalesce(jsonb_agg(item ORDER BY item->>'title', item->>'id'),'[]'::jsonb) INTO current_items FROM items;\n\n    SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.day DESC), '[]'::jsonb) INTO current_rows\n    FROM (\n      SELECT m.day, CASE WHEN m.event_id IS NULL THEN 'campanha' ELSE 'evento' END AS kind,\n        coalesce(m.event_id,m.campaign_id) AS id, m.channel, m.metrics AS values\n      FROM public.marketing_daily_results m\n      LEFT JOIN public.submissions s ON s.id = m.event_id\n      WHERE m.day BETWEEN first_day AND last_day AND (m.event_id IS NULL OR (s.deleted_at IS NULL AND s.status NOT IN ('rejected','rejeitado')))\n      LIMIT 50001\n    ) r;\n    IF jsonb_array_length(current_rows) > 50000 THEN RAISE EXCEPTION 'Há muitos registros neste intervalo. Reduza o período.'; END IF;\n    RETURN jsonb_build_object('targets',current_items,'rows',current_rows);\n  END IF;\n\n  IF p_action <> 'save' OR p_action IS NULL THEN RAISE EXCEPTION 'Ação inválida.'; END IF;\n  IF jsonb_typeof(p_data->'rows') IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'Informe as linhas de métricas.'; END IF;\n  IF jsonb_array_length(p_data->'rows') NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION 'Envie de 1 a 500 linhas por vez.'; END IF;\n  SET CONSTRAINTS ALL IMMEDIATE;\n  FOR line IN SELECT v FROM jsonb_array_elements(p_data->'rows') AS a(v) ORDER BY v->>'kind',v->>'id',v->>'day',v->>'channel' LOOP\n    touched := touched + 1;\n    entity_id := (line->>'id')::uuid;\n    metric_day := (line->>'day')::date;\n    metric_channel := line->>'channel';\n    stored := line->'values';\n    IF metric_day IS NULL OR metric_day < DATE '1900-01-01' OR metric_day > today THEN RAISE EXCEPTION 'A data deve ser hoje ou anterior.'; END IF;\n    IF jsonb_typeof(stored) IS DISTINCT FROM 'object' OR stored = '{}'::jsonb THEN RAISE EXCEPTION 'Informe pelo menos uma métrica em cada linha.'; END IF;\n    FOR metric_name, metric_value IN SELECT key,value FROM jsonb_each(stored) LOOP\n      IF metric_name NOT IN ('alcance','interacoes','visualizacoes','cliques','salvamentos','compartilhamentos','respostas','leads','rsvps','ingressos','presenca','investimento_centavos')\n        OR jsonb_typeof(metric_value) <> 'number' OR metric_value::text !~ '^[0-9]+$' THEN RAISE EXCEPTION 'Métrica inválida: %.', metric_name; END IF;\n      IF metric_value::text::numeric > (CASE WHEN metric_name = 'investimento_centavos' THEN 100000000000::numeric ELSE 1000000000::numeric END) THEN\n        RAISE EXCEPTION 'Valor acima do limite: %.', metric_name;\n      END IF;\n    END LOOP;\n    IF line->>'kind' = 'evento' THEN\n      IF NOT EXISTS (SELECT 1 FROM public.submissions WHERE id = entity_id AND deleted_at IS NULL AND status NOT IN ('rejected','rejeitado')) THEN RAISE EXCEPTION 'Evento não encontrado.'; END IF;\n      INSERT INTO public.marketing_daily_results AS existing (day,event_id,channel,metrics,updated_by) VALUES (metric_day,entity_id,metric_channel,stored,auth.uid())\n      ON CONFLICT (event_id,day,channel) DO UPDATE SET metrics = existing.metrics || excluded.metrics, updated_at = now(), updated_by = excluded.updated_by;\n    ELSIF line->>'kind' = 'campanha' THEN\n      IF NOT EXISTS (SELECT 1 FROM public.marketing_dispatch_campaigns WHERE id = entity_id) THEN RAISE EXCEPTION 'Campanha não encontrada.'; END IF;\n      INSERT INTO public.marketing_daily_results AS existing (day,campaign_id,channel,metrics,updated_by) VALUES (metric_day,entity_id,metric_channel,stored,auth.uid())\n      ON CONFLICT (campaign_id,day,channel) DO UPDATE SET metrics = existing.metrics || excluded.metrics, updated_at = now(), updated_by = excluded.updated_by;\n    ELSE\n      RAISE EXCEPTION 'Vincule cada registro a um evento ou campanha.';\n    END IF;\n  END LOOP;\n  RETURN jsonb_build_object('saved',touched);\nEND;\n$function$\n",
+      "argumentos": "p_action text, p_data jsonb DEFAULT '{}'::jsonb"
+    },
+    {
       "nome": "marketing_unsubscribe",
       "retorno": "boolean",
       "definicao": "CREATE OR REPLACE FUNCTION public.marketing_unsubscribe(p_token uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_campaign uuid; v_recipient uuid; v_channel text; v_address text;\nBEGIN\n  SELECT c.id,r.id,c.channel,r.address INTO v_campaign,v_recipient,v_channel,v_address FROM public.marketing_dispatch_recipients r\n  JOIN public.marketing_dispatch_campaigns c ON c.id=r.campaign_id WHERE r.token=p_token AND r.claimed_at IS NOT NULL;\n  IF NOT FOUND THEN RETURN false; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(v_channel||':'||v_address,0));\n  INSERT INTO public.marketing_dispatch_optouts(channel,address,recipient_id) VALUES(v_channel,v_address,v_recipient) ON CONFLICT DO NOTHING;\n  IF FOUND THEN INSERT INTO public.marketing_dispatch_history(campaign_id,recipient_id,action,actor_id) VALUES(v_campaign,v_recipient,'Descadastro pelo link do canal',NULL); END IF;\n  RETURN true;\nEND;\n$function$\n",
@@ -1546,14 +1552,14 @@
     {
       "nome": "record_event_open",
       "retorno": "void",
-      "definicao": "CREATE OR REPLACE FUNCTION public.record_event_open(p_event_id uuid, p_origin text DEFAULT 'direct'::text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\n  v_origin text := CASE WHEN p_origin IN ('direct', 'whatsapp', 'social', 'radar', 'campaign') THEN p_origin ELSE 'direct' END;\nBEGIN\n  UPDATE public.submissions\n  SET views_count = COALESCE(views_count, 0) + 1\n  WHERE id = p_event_id\n    AND deleted_at IS NULL\n    AND status IN ('aprovado', 'approved', 'published', 'publicado');\n\n  INSERT INTO public.flyer_engagement_events (event_id, origin)\n  SELECT s.id, v_origin\n  FROM public.submissions s\n  WHERE s.id = p_event_id\n    AND s.image_url IS NOT NULL\n    AND btrim(s.image_url) <> ''\n    AND s.deleted_at IS NULL\n    AND s.status IN ('aprovado', 'approved', 'published', 'publicado');\nEND;\n$function$\n",
-      "argumentos": "p_event_id uuid, p_origin text DEFAULT 'direct'::text"
+      "definicao": "CREATE OR REPLACE FUNCTION public.record_event_open(p_event_id uuid, p_origin text DEFAULT 'direct'::text, p_channel text DEFAULT NULL::text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\n  v_origin TEXT := CASE WHEN p_origin IN ('direct', 'whatsapp', 'social', 'radar', 'campaign') THEN p_origin ELSE 'direct' END;\n  v_channel TEXT := CASE\n    WHEN p_channel IN ('direct', 'whatsapp', 'social', 'radar', 'campaign', 'curation_link', 'curation_qr', 'curation_whatsapp', 'curation_share') THEN p_channel\n    ELSE v_origin\n  END;\nBEGIN\n  UPDATE public.submissions\n  SET views_count = COALESCE(views_count, 0) + 1\n  WHERE id = p_event_id\n    AND deleted_at IS NULL\n    AND status IN ('aprovado', 'approved', 'published', 'publicado');\n\n  INSERT INTO public.flyer_engagement_events (event_id, origin, source_channel)\n  SELECT s.id, v_origin, v_channel\n  FROM public.submissions s\n  WHERE s.id = p_event_id\n    AND s.image_url IS NOT NULL\n    AND btrim(s.image_url) <> ''\n    AND s.deleted_at IS NULL\n    AND s.status IN ('aprovado', 'approved', 'published', 'publicado');\nEND;\n$function$\n",
+      "argumentos": "p_event_id uuid, p_origin text DEFAULT 'direct'::text, p_channel text DEFAULT NULL::text"
     },
     {
       "nome": "record_event_open",
       "retorno": "void",
-      "definicao": "CREATE OR REPLACE FUNCTION public.record_event_open(p_event_id uuid, p_origin text DEFAULT 'direct'::text, p_channel text DEFAULT NULL::text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\n  v_origin TEXT := CASE WHEN p_origin IN ('direct', 'whatsapp', 'social', 'radar', 'campaign') THEN p_origin ELSE 'direct' END;\n  v_channel TEXT := CASE\n    WHEN p_channel IN ('direct', 'whatsapp', 'social', 'radar', 'campaign', 'curation_link', 'curation_qr', 'curation_whatsapp', 'curation_share') THEN p_channel\n    ELSE v_origin\n  END;\nBEGIN\n  UPDATE public.submissions\n  SET views_count = COALESCE(views_count, 0) + 1\n  WHERE id = p_event_id\n    AND deleted_at IS NULL\n    AND status IN ('aprovado', 'approved', 'published', 'publicado');\n\n  INSERT INTO public.flyer_engagement_events (event_id, origin, source_channel)\n  SELECT s.id, v_origin, v_channel\n  FROM public.submissions s\n  WHERE s.id = p_event_id\n    AND s.image_url IS NOT NULL\n    AND btrim(s.image_url) <> ''\n    AND s.deleted_at IS NULL\n    AND s.status IN ('aprovado', 'approved', 'published', 'publicado');\nEND;\n$function$\n",
-      "argumentos": "p_event_id uuid, p_origin text DEFAULT 'direct'::text, p_channel text DEFAULT NULL::text"
+      "definicao": "CREATE OR REPLACE FUNCTION public.record_event_open(p_event_id uuid, p_origin text DEFAULT 'direct'::text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\n  v_origin text := CASE WHEN p_origin IN ('direct', 'whatsapp', 'social', 'radar', 'campaign') THEN p_origin ELSE 'direct' END;\nBEGIN\n  UPDATE public.submissions\n  SET views_count = COALESCE(views_count, 0) + 1\n  WHERE id = p_event_id\n    AND deleted_at IS NULL\n    AND status IN ('aprovado', 'approved', 'published', 'publicado');\n\n  INSERT INTO public.flyer_engagement_events (event_id, origin)\n  SELECT s.id, v_origin\n  FROM public.submissions s\n  WHERE s.id = p_event_id\n    AND s.image_url IS NOT NULL\n    AND btrim(s.image_url) <> ''\n    AND s.deleted_at IS NULL\n    AND s.status IN ('aprovado', 'approved', 'published', 'publicado');\nEND;\n$function$\n",
+      "argumentos": "p_event_id uuid, p_origin text DEFAULT 'direct'::text"
     },
     {
       "nome": "redact_ad_curation_notification",
@@ -7305,6 +7311,67 @@
           "tipo": "ARRAY",
           "default": "'{}'::text[]",
           "tipo_udt": "_text"
+        }
+      ]
+    },
+    {
+      "tabela": "marketing_daily_results",
+      "colunas": [
+        {
+          "nome": "id",
+          "nulo": "NO",
+          "tipo": "uuid",
+          "default": "gen_random_uuid()",
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "day",
+          "nulo": "NO",
+          "tipo": "date",
+          "default": null,
+          "tipo_udt": "date"
+        },
+        {
+          "nome": "event_id",
+          "nulo": "YES",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "campaign_id",
+          "nulo": "YES",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
+        },
+        {
+          "nome": "channel",
+          "nulo": "NO",
+          "tipo": "text",
+          "default": null,
+          "tipo_udt": "text"
+        },
+        {
+          "nome": "metrics",
+          "nulo": "NO",
+          "tipo": "jsonb",
+          "default": null,
+          "tipo_udt": "jsonb"
+        },
+        {
+          "nome": "updated_at",
+          "nulo": "NO",
+          "tipo": "timestamp with time zone",
+          "default": "now()",
+          "tipo_udt": "timestamptz"
+        },
+        {
+          "nome": "updated_by",
+          "nulo": "YES",
+          "tipo": "uuid",
+          "default": null,
+          "tipo_udt": "uuid"
         }
       ]
     },
@@ -15162,7 +15229,7 @@
       "trigger": "trg_whatsapp_templates_updated_at"
     }
   ],
-  "gerado_em": "2026-12-07T16:11:57.912844+00:00",
+  "gerado_em": "2026-12-07T16:13:59.823027+00:00",
   "rls_ativo": {
     "ads": true,
     "places": true,
@@ -15248,6 +15315,7 @@
     "flyer_engagement_events": true,
     "intranet_campaign_daily": true,
     "intranet_health_samples": true,
+    "marketing_daily_results": true,
     "divulgador_bonus_invites": true,
     "google_recovery_requests": true,
     "highlight_payment_status": true,
@@ -15353,6 +15421,7 @@
     "flyer_engagement_events": 5,
     "intranet_campaign_daily": 0,
     "intranet_health_samples": 0,
+    "marketing_daily_results": 0,
     "divulgador_bonus_invites": 4,
     "google_recovery_requests": 1,
     "highlight_payment_status": 0,
@@ -15383,15 +15452,15 @@
       "tabela": "account_link_requests"
     },
     {
+      "coluna": "order_id",
+      "tabela": "ad_highlight_credit_orders"
+    },
+    {
       "coluna": "ad_id",
       "tabela": "ad_highlight_credit_orders"
     },
     {
       "coluna": "review_cycle",
-      "tabela": "ad_highlight_credit_orders"
-    },
-    {
-      "coluna": "order_id",
       "tabela": "ad_highlight_credit_orders"
     },
     {
@@ -15435,11 +15504,11 @@
       "tabela": "app_permissions"
     },
     {
-      "coluna": "permission_id",
+      "coluna": "role_id",
       "tabela": "app_role_permissions"
     },
     {
-      "coluna": "role_id",
+      "coluna": "permission_id",
       "tabela": "app_role_permissions"
     },
     {
@@ -15623,11 +15692,11 @@
       "tabela": "highlight_payment_status"
     },
     {
-      "coluna": "day",
+      "coluna": "campaign_id",
       "tabela": "intranet_campaign_daily"
     },
     {
-      "coluna": "campaign_id",
+      "coluna": "day",
       "tabela": "intranet_campaign_daily"
     },
     {
@@ -15651,11 +15720,11 @@
       "tabela": "intranet_investments"
     },
     {
-      "coluna": "metric",
+      "coluna": "month",
       "tabela": "intranet_kpi_targets"
     },
     {
-      "coluna": "month",
+      "coluna": "metric",
       "tabela": "intranet_kpi_targets"
     },
     {
@@ -15673,6 +15742,10 @@
     {
       "coluna": "subscriber_id",
       "tabela": "marketing_contact_details"
+    },
+    {
+      "coluna": "id",
+      "tabela": "marketing_daily_results"
     },
     {
       "coluna": "id",
@@ -15831,14 +15904,14 @@
       "referencia": "ads.id"
     },
     {
-      "coluna": "highlight_plan_id",
-      "tabela": "ads",
-      "referencia": "ad_plans.id"
-    },
-    {
       "coluna": "product_id",
       "tabela": "ads",
       "referencia": "ad_products.id"
+    },
+    {
+      "coluna": "highlight_plan_id",
+      "tabela": "ads",
+      "referencia": "ad_plans.id"
     },
     {
       "coluna": "role_id",
@@ -15896,14 +15969,14 @@
       "referencia": "credit_packages.id"
     },
     {
-      "coluna": "notification_id",
-      "tabela": "crm_notification_deliveries",
-      "referencia": "crm_notifications.id"
-    },
-    {
       "coluna": "subscriber_id",
       "tabela": "crm_notification_deliveries",
       "referencia": "newsletter_subscribers.id"
+    },
+    {
+      "coluna": "notification_id",
+      "tabela": "crm_notification_deliveries",
+      "referencia": "crm_notifications.id"
     },
     {
       "coluna": "event_id",
@@ -15976,19 +16049,29 @@
       "referencia": "newsletter_subscribers.id"
     },
     {
+      "coluna": "event_id",
+      "tabela": "marketing_daily_results",
+      "referencia": "submissions.id"
+    },
+    {
+      "coluna": "campaign_id",
+      "tabela": "marketing_daily_results",
+      "referencia": "marketing_dispatch_campaigns.id"
+    },
+    {
       "coluna": "segment_id",
       "tabela": "marketing_dispatch_campaigns",
       "referencia": "marketing_dispatch_segments.id"
     },
     {
-      "coluna": "campaign_id",
-      "tabela": "marketing_dispatch_history",
-      "referencia": "marketing_dispatch_campaigns.id"
-    },
-    {
       "coluna": "recipient_id",
       "tabela": "marketing_dispatch_history",
       "referencia": "marketing_dispatch_recipients.id"
+    },
+    {
+      "coluna": "campaign_id",
+      "tabela": "marketing_dispatch_history",
+      "referencia": "marketing_dispatch_campaigns.id"
     },
     {
       "coluna": "recipient_id",
@@ -16016,14 +16099,14 @@
       "referencia": "promoter_credit_ledger.id"
     },
     {
-      "coluna": "submission_id",
-      "tabela": "promoter_credit_ledger",
-      "referencia": "submissions.id"
-    },
-    {
       "coluna": "purchase_order_id",
       "tabela": "promoter_credit_ledger",
       "referencia": "credit_purchase_orders.id"
+    },
+    {
+      "coluna": "submission_id",
+      "tabela": "promoter_credit_ledger",
+      "referencia": "submissions.id"
     },
     {
       "coluna": "ad_plan_id",
@@ -16051,9 +16134,9 @@
       "referencia": "submissions.id"
     },
     {
-      "coluna": "atrativo_id",
+      "coluna": "artist_id",
       "tabela": "submissions",
-      "referencia": "atrativos.id"
+      "referencia": "artist_profiles.id"
     },
     {
       "coluna": "estabelecimento_id",
@@ -16061,14 +16144,14 @@
       "referencia": "estabelecimentos.id"
     },
     {
+      "coluna": "atrativo_id",
+      "tabela": "submissions",
+      "referencia": "atrativos.id"
+    },
+    {
       "coluna": "highlight_package_id",
       "tabela": "submissions",
       "referencia": "highlight_packages.id"
-    },
-    {
-      "coluna": "artist_id",
-      "tabela": "submissions",
-      "referencia": "artist_profiles.id"
     },
     {
       "coluna": "event_id",
@@ -16087,5 +16170,5 @@
     }
   ],
   "triggers_auth_users": [],
-  "geckoai_sincronizado_em": "2026-12-07T16:11:59.323Z"
+  "geckoai_sincronizado_em": "2026-12-07T16:14:49.861Z"
 }
