@@ -14,6 +14,10 @@ export interface UserWithRole {
   phone: string | null;
   address_neighborhood?: string | null;
   musical_preferences?: string[] | null;
+  access_state?: "active" | "inactive" | "archived";
+  system_roles?: string[];
+  management_block?: "self" | "master" | "last_admin" | null;
+  can_assign_role?: boolean;
 }
 
 export interface ResetResultState {

@@ -21,3 +21,7 @@ verify_jwt = false
 # Google authenticates the caller before an app session exists.
 [functions.google-login]
 verify_jwt = false
+
+# Validates the caller with Auth before using the service role.
+[functions.manage-senior-users]
+verify_jwt = false

@@ -177,9 +177,30 @@ export default function Auth() {
           <RegistrationFlow onComplete={() => setMode("login")} />
         )}
 
-        {mode === "login" && (
+        {mode === "login" && <>
           <GoogleLogin redirect={googleRedirect ?? redirect} onRedirect={setGoogleRedirect} disabled={submitting} />
-        )}
+          <details className="text-sm">
+            <summary className="cursor-pointer text-muted-foreground">Recebi um convite por e-mail</summary>
+            <form className="mt-3 space-y-2" onSubmit={async (event) => {
+              event.preventDefault();
+              if (submitting) return;
+              const email = String(new FormData(event.currentTarget).get("inviteEmail") ?? "").trim();
+              setSubmitting(true);
+              try {
+                await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+                toast.info("Se houver uma conta convidada neste e-mail, você receberá um link para entrar.");
+              } catch (error) {
+                handleError(error, "Não foi possível solicitar o link de acesso");
+              } finally {
+                setSubmitting(false);
+              }
+            }}>
+              <Label htmlFor="invite-email">E-mail do convite</Label>
+              <Input id="invite-email" name="inviteEmail" type="email" autoComplete="email" required maxLength={254} />
+              <Button type="submit" variant="outline" disabled={submitting}>Enviar link de acesso</Button>
+            </form>
+          </details>
+        </>}
 
         <p className="text-center text-sm text-muted-foreground">
           {mode === "login" ? "Não tem conta?" : "Já tem conta?"}{" "}

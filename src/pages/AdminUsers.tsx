@@ -23,6 +23,7 @@ import {
   type QuickChip,
 } from "@/components/admin/users/UserFiltersBar";
 import { UserCard } from "@/components/admin/users/UserCard";
+import { SeniorUserActions } from "@/components/admin/users/SeniorUserActions";
 import { ConfirmUserActionDialogs } from "@/components/admin/users/ConfirmUserActionDialogs";
 import { ResetPasswordDialog } from "@/components/admin/users/ResetPasswordDialog";
 import type {
@@ -433,11 +434,12 @@ export default function AdminUsers() {
     <PageContainer className="space-y-6" maxWidth="5xl">
       <SectionHeader
         title="Gestão de Usuários"
-        subtitle="Consulta de contas e papéis administrativos."
+        subtitle="Convide pessoas e gerencie papéis e acesso sem alterar as configurações do sistema."
         rightElement={
-          <Button variant="outline" size="sm" onClick={exportToPDF}>
-            Exportar PDF
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={exportToPDF}>Exportar PDF</Button>
+            <SeniorUserActions onChanged={fetchUsers} />
+          </div>
         }
       />
       <UserKpis kpis={kpis as UserKpisData} />
@@ -454,6 +456,7 @@ export default function AdminUsers() {
               <p className="font-semibold">{account.responsible_name || account.email || "Sem nome"}</p>
               <p className="text-sm text-muted-foreground break-words">{account.email} · {formatPhone(account.phone)}</p>
               <p className="text-sm text-muted-foreground">{GROUP_LABELS[userGroup(account)]}</p>
+              <SeniorUserActions account={account} onChanged={fetchUsers} />
             </li>
           ))}
         </ul>

@@ -57,21 +57,43 @@ Deno.serve(async (req) => {
     }
 
     // Get all roles, profiles and collaborators
-    const { data: roles } = await adminClient.from("user_roles").select("*");
-    const { data: profiles } = await adminClient.from("profiles").select("*");
-    const { data: collaborators } = await adminClient.from("collaborators").select("user_id, name, email, is_active");
+    const [{ data: roles, error: rolesError }, { data: profiles, error: profilesError },
+      { data: collaborators }, { data: customRoles, error: customRolesError }] = await Promise.all([
+      adminClient.from("user_roles").select("user_id, role, created_at"),
+      adminClient.from("profiles").select("user_id, phone, responsible_name, company_name, user_type, company_type, status_conta, address_neighborhood"),
+      adminClient.from("collaborators").select("user_id, name, email, is_active"),
+      adminClient.from("app_user_roles").select("user_id"),
+    ]);
+    if (rolesError || profilesError || customRolesError) throw rolesError || profilesError || customRolesError;
+    const directProfiles = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
+    const rolesByUser = new Map<string, string[]>();
+    for (const row of roles ?? []) {
+      const accountRoles = rolesByUser.get(row.user_id) ?? [];
+      accountRoles.push(row.role);
+      rolesByUser.set(row.user_id, accountRoles);
+    }
+    const customRoleUsers = new Set(customRoles?.map((role) => role.user_id));
+    const accessState = (account: typeof users[number]) => {
+      const state = account.app_metadata?.senior_access_state;
+      if (state === "archived" || state === "inactive") return state;
+      const profileState = directProfiles.get(account.id)?.status_conta;
+      const bannedUntil = (account as { banned_until?: string }).banned_until;
+      if (profileState === "bloqueada" || profileState === "suspensa" ||
+          (bannedUntil && Date.parse(bannedUntil) > Date.now())) return "inactive";
+      return "active";
+    };
+    const fullAdmins = users.filter((account) => {
+      const assigned = rolesByUser.get(account.id) ?? [];
+      return accessState(account) === "active" && (assigned.includes("master") ||
+        (assigned.includes("admin") && assigned.every((role) => role === "admin" || role === "user")));
+    });
 
     const normalizeDigits = (value: string | null | undefined) => (value ?? "").replace(/\D/g, "");
 
     // Determine the master user (formal master OR fallback: oldest admin)
-    const masterRow = roles?.find((r) => r.role === "master");
-    let masterUserId: string | null = masterRow?.user_id ?? null;
-    if (!masterUserId) {
-      const adminRoles = (roles ?? [])
-        .filter((r) => r.role === "admin")
-        .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-      masterUserId = adminRoles[0]?.user_id ?? null;
-    }
+    const fallbackMasterId = roles?.some((row) => row.role === "master") ? null :
+      (roles ?? []).filter((row) => row.role === "admin")
+        .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.user_id.localeCompare(b.user_id))[0]?.user_id;
 
     const usersWithRoles = users.map((u) => {
       const emailLocal = u.email?.split("@")[0] || "";
@@ -79,12 +101,10 @@ Deno.serve(async (req) => {
       const placeholderDigits = isPhonePlaceholder ? normalizeDigits(emailLocal) : "";
       const meta = (u.user_metadata || {}) as Record<string, unknown>;
 
-      const profile = profiles?.find((p) => {
-        if (p.user_id === u.id) return true;
-        if (!placeholderDigits) return false;
+      const profile = directProfiles.get(u.id) ?? (placeholderDigits ? profiles?.find((p) => {
         const profileDigits = normalizeDigits(p.phone);
         return !!profileDigits && (profileDigits === placeholderDigits || profileDigits === `55${placeholderDigits}` || `55${profileDigits}` === placeholderDigits);
-      });
+      }) : undefined);
 
       const collab = collaborators?.find((c) => {
         if (c.user_id === u.id) return true;
@@ -93,9 +113,13 @@ Deno.serve(async (req) => {
         return normalizeDigits(c.email) === placeholderDigits;
       });
 
-      const isAdminRole = roles?.some((r) => r.user_id === u.id && r.role === "admin") ?? false;
-      const isMasterRole = roles?.some((r) => r.user_id === u.id && r.role === "master") ?? false;
-      const isMaster = isMasterRole || u.id === masterUserId;
+      const assigned = rolesByUser.get(u.id) ?? [];
+      const isAdminRole = assigned.includes("admin");
+      const isMaster = assigned.includes("master") || u.id === fallbackMasterId;
+      const state = accessState(u);
+      const isSenior = assigned.includes("senior") && !isMaster;
+      const managementBlock = u.id === user.id ? "self" : isMaster ? "master" :
+        state === "active" && (isAdminRole || isSenior) && !fullAdmins.some((admin) => admin.id !== u.id) ? "last_admin" : null;
 
       let status: "master" | "admin" | "collaborator" | "user";
       if (isMaster) status = "master";
@@ -132,6 +156,12 @@ Deno.serve(async (req) => {
         company_type: profile?.company_type || null,
         responsible_name,
         phone,
+        address_neighborhood: profile?.address_neighborhood ?? null,
+        access_state: state,
+        system_roles: assigned,
+        management_block: managementBlock,
+        can_assign_role: !managementBlock && state === "active" && !customRoleUsers.has(u.id) &&
+          assigned.every((role) => role === "user" || role === "senior"),
       };
     });
 
