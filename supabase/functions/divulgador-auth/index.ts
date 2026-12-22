@@ -15,20 +15,35 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") return reply({ error: "Método inválido." }, 405);
 
   const startedAt = performance.now();
-  let loginStage: "rate_limit" | "lookup" | "auth" | null = null;
-  const loginUnavailable = (status?: number) => {
-    console.warn("divulgador login dependency failed", { stage: loginStage, status, elapsedMs: Math.round(performance.now() - startedAt) });
-    return reply({ code: "service_unavailable", error: "Serviço de login indisponível no momento. Tente novamente." }, 503);
+  let loginStage: "rate_limit" | "input" | "lookup" | "auth" | null = null;
+  let loginDeadline: AbortSignal | undefined;
+  let traceId: string | undefined;
+  // Log only operational metadata, never credentials, identifiers or returned data.
+  const logLogin = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => {
+    traceId ??= crypto.randomUUID();
+    console.log("divulgador-login", { traceId, event, stage: loginStage, elapsedMs: Math.round(performance.now() - startedAt), ...fields });
+  };
+  const safeCode = (code: unknown) => typeof code === "string" && /^(?:[0-9A-Z]{5}|PGRST\d{3}|[a-z_]{1,48})$/.test(code) ? code : undefined;
+  const replyLogin = (body: unknown, status = 200) => {
+    logLogin("response", { status });
+    return reply(body, status);
+  };
+  const loginUnavailable = (status?: number, code?: string) => {
+    logLogin("dependency_failed", { status, code, timedOut: loginDeadline?.aborted });
+    return replyLogin({ code: "service_unavailable", error: "Serviço de login indisponível no momento. Tente novamente." }, 503);
   };
 
   try {
     const payload = await request.json();
     if (!payload || !["register", "login", "request-reset", "reset-password"].includes(payload.action)) return reply({ error: "Pedido inválido." }, 400);
     const isLogin = payload.action === "login";
-    if (isLogin) loginStage = "rate_limit";
+    if (isLogin) {
+      loginStage = "rate_limit";
+      logLogin("start");
+    }
     const url = Deno.env.get("SUPABASE_URL")!;
     // Only bound the login dependencies; leave registration and password recovery unchanged.
-    const loginDeadline = isLogin ? AbortSignal.timeout(12_000) : undefined;
+    loginDeadline = isLogin ? AbortSignal.timeout(12_000) : undefined;
     const options = {
       auth: { persistSession: false, autoRefreshToken: false },
       ...(loginDeadline ? { global: { fetch: ((input, init) => fetch(input, { ...init, signal: loginDeadline })) as typeof fetch } } : {}),
@@ -38,25 +53,36 @@ Deno.serve(async (request) => {
     const ip = (request.headers.get("x-real-ip") || request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown").slice(0, 80);
     if (payload.action === "request-reset" || payload.action === "reset-password") return await handleRecovery(admin, payload, ip, reply);
     if (!await limit(admin, isLogin ? "divulgador_login_ip" : "divulgador_register_ip", ip, isLogin ? 30 : 10, "10 minutes")) {
-      return reply({ error: "Muitas tentativas. Aguarde alguns minutos." }, 429);
+      return (isLogin ? replyLogin : reply)({ error: "Muitas tentativas. Aguarde alguns minutos." }, 429);
     }
     if (isLogin) {
-      const invalid = () => reply({ code: "invalid_credentials", error: "Celular ou senha incorretos." }, 401);
-      if (typeof payload.phone !== "string" || !/^[1-9][0-9]9[0-9]{8}$/.test(payload.phone) ||
-          typeof payload.password !== "string" || !payload.password || new TextEncoder().encode(payload.password).length > 72) return invalid();
+      logLogin("complete");
+      loginStage = "input";
+      const invalid = () => replyLogin({ code: "invalid_credentials", error: "Celular ou senha incorretos." }, 401);
+      const phoneValid = typeof payload.phone === "string" && /^[1-9][0-9]9[0-9]{8}$/.test(payload.phone);
+      logLogin("normalized_phone_checked", { valid: phoneValid });
+      if (!phoneValid || typeof payload.password !== "string" || !payload.password ||
+          new TextEncoder().encode(payload.password).length > 72) return invalid();
       loginStage = "lookup";
-      const { data: email, error } = await admin.rpc("lookup_divulgador_login_email", { p_identifier: payload.phone });
-      if (error) return loginUnavailable();
+      logLogin("start");
+      const { data: email, error, status } = await admin.rpc("lookup_divulgador_login_email", { p_identifier: payload.phone });
+      if (error) return loginUnavailable(status, safeCode(error.code));
+      logLogin("complete", { status });
       loginStage = "auth";
+      logLogin("start");
       // Keep password validation and Auth's rate limits on all attempts, even for unknown phones.
       const { data, error: authError } = await client.auth.signInWithPassword({ email: email || `${payload.phone}@phone.agendilha.app`, password: payload.password });
-      if (authError?.status === 429) return reply({ error: "Muitas tentativas. Aguarde alguns minutos." }, 429);
-      if (authError && !["invalid_credentials", "email_not_confirmed", "user_banned"].includes(authError.code ?? "")) {
-        return loginUnavailable(authError.status);
+      if (authError?.status === 429) {
+        logLogin("complete", { status: authError.status, code: safeCode(authError.code) });
+        return replyLogin({ error: "Muitas tentativas. Aguarde alguns minutos." }, 429);
       }
+      if (authError && !["invalid_credentials", "email_not_confirmed", "user_banned"].includes(authError.code ?? "")) {
+        return loginUnavailable(authError.status, safeCode(authError.code));
+      }
+      logLogin("complete", { status: authError?.status, code: safeCode(authError?.code) });
       if (!email || authError) return invalid();
       if (!data.session) return loginUnavailable();
-      return reply({ session: { access_token: data.session.access_token, refresh_token: data.session.refresh_token } });
+      return replyLogin({ session: { access_token: data.session.access_token, refresh_token: data.session.refresh_token } });
     }
     const text = (key: string) => typeof payload[key] === "string" ? payload[key].trim() : "";
     const name = text("name"), email = text("email").toLowerCase(), phone = text("phone");
@@ -111,8 +137,11 @@ Deno.serve(async (request) => {
     const { data } = await client.auth.signInWithPassword({ email, password });
     const session = data.session;
     return reply({ registered: true, session: session ? { access_token: session.access_token, refresh_token: session.refresh_token } : null });
-  } catch {
-    if (loginStage) return loginUnavailable();
+  } catch (failure) {
+    if (loginStage) {
+      const code = failure && typeof failure === "object" && "code" in failure ? safeCode(failure.code) : undefined;
+      return loginUnavailable(undefined, code);
+    }
     return reply({ error: "Não foi possível concluir o cadastro agora." }, 400);
   }
 });
