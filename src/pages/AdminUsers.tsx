@@ -24,6 +24,7 @@ import {
 } from "@/components/admin/users/UserFiltersBar";
 import { UserCard } from "@/components/admin/users/UserCard";
 import { SeniorUserActions } from "@/components/admin/users/SeniorUserActions";
+import { CreateUserDialog } from "@/components/admin/users/CreateUserDialog";
 import { ConfirmUserActionDialogs } from "@/components/admin/users/ConfirmUserActionDialogs";
 import { ResetPasswordDialog } from "@/components/admin/users/ResetPasswordDialog";
 import type {
@@ -36,9 +37,11 @@ function formatPhone(phone: string | null): string {
   return formatPhoneDisplay(phone);
 }
 
-/** Agrupa o usuário numa "gaveta" só: Admin, Divulgador, Artista, Estabelecimento ou Público. */
-export function userGroup(u: Pick<UserWithRole, "status" | "user_type">): string {
+/** Agrupa cada conta de acordo com o perfil atribuído. */
+export function userGroup(u: Pick<UserWithRole, "status" | "user_type" | "system_roles">): string {
   if (u.status === "admin" || u.status === "master") return "admin";
+  if (u.system_roles?.includes("comercial")) return "comercial";
+  if (u.system_roles?.includes("curadoria")) return "curadoria";
   if (u.status === "artist" || u.user_type === "artist") return "artist";
   if (u.user_type === "estabelecimento") return "estabelecimento";
   if (u.status === "collaborator" || u.user_type === "divulgador" || u.user_type === "promotor" || u.user_type === "promoter")
@@ -48,13 +51,15 @@ export function userGroup(u: Pick<UserWithRole, "status" | "user_type">): string
 
 const GROUP_LABELS: Record<string, string> = {
   admin: "Administradores",
+  comercial: "Comercial",
+  curadoria: "Curadoria",
   divulgador: "Divulgadores",
   artist: "Músicos / Artistas",
   estabelecimento: "Estabelecimentos",
   usuario: "Usuários públicos",
 };
 
-const GROUP_ORDER = ["admin", "divulgador", "artist", "estabelecimento", "usuario"];
+const GROUP_ORDER = ["admin", "comercial", "curadoria", "divulgador", "artist", "estabelecimento", "usuario"];
 
 import { useAppPermissions } from "@/hooks/useAppPermissions";
 
@@ -92,8 +97,8 @@ export default function AdminUsers() {
 
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
-      // Hierarquia de Master
-      if (!isMaster && !isSenior && (u.status === 'admin' || u.status === 'master')) return false;
+      // Contas Master ficam visíveis apenas para Master e Sênior.
+      if (!isMaster && !isSenior && u.status === 'master') return false;
 
       // Filtro de Busca (Nome ou Email)
       if (filterSearch && !u.responsible_name?.toLowerCase().includes(filterSearch.toLowerCase()) && !u.email?.toLowerCase().includes(filterSearch.toLowerCase())) return false;
@@ -127,19 +132,13 @@ export default function AdminUsers() {
 
   // KPIs gerais (sobre todos os usuários visíveis para o admin atual)
   const visibleUsers = useMemo(
-    () => (isMaster || isSenior ? users : users.filter((u) => u.status !== 'admin' && u.status !== 'master')),
+    () => (isMaster || isSenior ? users : users.filter((u) => u.status !== 'master')),
     [users, isMaster, isSenior]
   );
   const kpis = useMemo(() => ({
     total: visibleUsers.length,
-    publico: visibleUsers.filter((u) => (u.user_type || 'usuario') === 'usuario' && u.status === 'user').length,
-    // Admin/Master não conta como Divulgador — já tem todos os privilégios.
-    divulgadores: visibleUsers.filter(
-      (u) =>
-        u.status !== 'admin' &&
-        u.status !== 'master' &&
-        (u.status === 'collaborator' || u.user_type === 'divulgador' || u.user_type === 'promotor')
-    ).length,
+    publico: visibleUsers.filter((u) => userGroup(u) === "usuario").length,
+    divulgadores: visibleUsers.filter((u) => userGroup(u) === "divulgador").length,
     artistas: visibleUsers.filter((u) => u.status === 'artist' || u.user_type === 'artist').length,
     admins: visibleUsers.filter((u) => u.status === 'admin' || u.status === 'master').length,
     semBairro: visibleUsers.filter((u) => !u.address_neighborhood).length,
@@ -284,20 +283,22 @@ export default function AdminUsers() {
     setSavingEdit(false);
   }
 
-  async function fetchUsers() {
+  const fetchUsers = useCallback(async () => {
     setLoading(true);
     try {
       const data = await callEdge<UserWithRole[]>("list-users");
       setUsers(data);
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "Erro ao carregar usuários"));
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  }
+  }, []);
 
+  const userId = user?.id;
   useEffect(() => {
-    if (user) fetchUsers();
-  }, [user?.id]);
+    if (userId && !authLoading && !permissionsLoading && (isAdmin || isSenior)) void fetchUsers();
+  }, [userId, authLoading, permissionsLoading, isAdmin, isSenior, fetchUsers]);
 
   async function toggleAdmin(targetUser: UserWithRole) {
     if (targetUser.id === user?.id) {
@@ -380,16 +381,20 @@ export default function AdminUsers() {
 
   async function deleteUser(targetUser: UserWithRole) {
     if (targetUser.id === user?.id) {
-      toast.error("Você não pode excluir a si mesmo");
+      toast.error("Você não pode desativar a própria conta.");
+      return;
+    }
+    if (targetUser.management_block === "last_admin") {
+      toast.error("O último administrador ativo não pode ser desativado.");
       return;
     }
     setDeleting(targetUser.id);
     try {
-      await callEdge("delete-user", { user_id: targetUser.id });
-      toast.success(`Usuário ${targetUser.responsible_name || "removido"} excluído com sucesso`);
+      await callEdge("manage-senior-users", { action: "deactivate", user_id: targetUser.id });
+      toast.success("Conta desativada. O histórico foi preservado.");
       await fetchUsers();
     } catch (err: unknown) {
-      toast.error(getErrorMessage(err, "Erro ao excluir usuário"));
+      toast.error(getErrorMessage(err, "Não foi possível desativar a conta."));
     }
     setDeleting(null);
   }
@@ -466,6 +471,7 @@ export default function AdminUsers() {
         subtitle="Controle de acessos, papéis administrativos e moderação da comunidade."
         rightElement={
           <div className="flex items-center gap-2 flex-wrap">
+            <CreateUserDialog onCreated={fetchUsers} />
             <Button
               variant="outline"
               size="sm"

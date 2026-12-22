@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Cache-Control": "no-store",
 };
 
 Deno.serve(async (req) => {
@@ -62,7 +63,7 @@ Deno.serve(async (req) => {
       adminClient.from("user_roles").select("user_id, role, created_at"),
       adminClient.from("profiles").select("user_id, phone, responsible_name, company_name, user_type, company_type, status_conta, address_neighborhood"),
       adminClient.from("collaborators").select("user_id, name, email, is_active"),
-      adminClient.from("app_user_roles").select("user_id"),
+      adminClient.from("app_user_roles").select("user_id, app_roles(name)"),
     ]);
     if (rolesError || profilesError || customRolesError) throw rolesError || profilesError || customRolesError;
     const directProfiles = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
@@ -73,6 +74,10 @@ Deno.serve(async (req) => {
       rolesByUser.set(row.user_id, accountRoles);
     }
     const customRoleUsers = new Set(customRoles?.map((role) => role.user_id));
+    const curatorIds = new Set((customRoles ?? []).flatMap((row) => {
+      const role = row.app_roles as { name: string } | { name: string }[] | null;
+      return (Array.isArray(role) ? role.some(({ name }) => name === "curadoria") : role?.name === "curadoria") ? [row.user_id] : [];
+    }));
     const accessState = (account: typeof users[number]) => {
       const state = account.app_metadata?.senior_access_state;
       if (state === "archived" || state === "inactive") return state;
@@ -85,7 +90,8 @@ Deno.serve(async (req) => {
     const fullAdmins = users.filter((account) => {
       const assigned = rolesByUser.get(account.id) ?? [];
       return accessState(account) === "active" && (assigned.includes("master") ||
-        (assigned.includes("admin") && assigned.every((role) => role === "admin" || role === "user")));
+        (assigned.includes("admin") && !assigned.some((role) =>
+          ["senior", "financeiro", "comercial", "marketing", "administracao", "desenvolvimento"].includes(role))));
     });
 
     const normalizeDigits = (value: string | null | undefined) => (value ?? "").replace(/\D/g, "");
@@ -158,7 +164,7 @@ Deno.serve(async (req) => {
         phone,
         address_neighborhood: profile?.address_neighborhood ?? null,
         access_state: state,
-        system_roles: assigned,
+        system_roles: [...new Set([...assigned, ...(curatorIds.has(u.id) ? ["curadoria"] : [])])],
         management_block: managementBlock,
         can_assign_role: !managementBlock && state === "active" && !customRoleUsers.has(u.id) &&
           assigned.every((role) => role === "user" || role === "senior"),

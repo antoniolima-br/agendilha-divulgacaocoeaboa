@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { SuggestInput } from "@/components/ui/SuggestInput";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -123,6 +122,10 @@ export function UserCard(props: UserCardProps) {
                 {u.responsible_name || <span className="text-muted-foreground italic text-sm">Nome não definido</span>}
               </h3>
               {u.status && <StatusBadge role={u.status} />}
+              {u.system_roles?.includes("comercial") && <Badge variant="secondary">Comercial</Badge>}
+              {u.system_roles?.includes("curadoria") && <Badge variant="secondary">Curadoria</Badge>}
+              {u.access_state === "inactive" && <Badge variant="outline">Conta desativada</Badge>}
+              {u.access_state === "archived" && <Badge variant="outline">Conta arquivada</Badge>}
               {!isAdminUser && u.user_type && u.user_type !== "usuario" && (
                 <Badge variant="secondary" className="text-[10px] uppercase font-bold tracking-widest px-2 py-0">
                   {u.user_type}
@@ -353,23 +356,26 @@ export function UserCard(props: UserCardProps) {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={resetting === u.id || (!isMaster && (u.is_admin || u.status === "master"))}
+                disabled={resetting === u.id || !!(u.access_state && u.access_state !== "active") || (!isMaster && !isSelf && u.status === "master")}
                 className="gap-2 text-amber-700 border-amber-200 hover:bg-amber-50"
                 onClick={() => onAskReset(u)}
               >
                 {resetting === u.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-                Resetar senha
+                Redefinir senha
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={isSelf || deleting === u.id || (!isMaster && (u.is_admin || u.status === "master"))}
+                disabled={isSelf || deleting === u.id || !!u.management_block || u.is_master || u.status === "master" || !!(u.access_state && u.access_state !== "active")}
                 className="gap-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50 ml-auto"
                 onClick={() => onAskDelete(u)}
               >
                 {deleting === u.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                Excluir usuário
+                Desativar conta
               </Button>
+              {isSelf && <p className="basis-full text-xs text-muted-foreground">Você não pode desativar a própria conta.</p>}
+              {u.management_block === "last_admin" && <p className="basis-full text-xs text-muted-foreground">O último administrador ativo não pode ser desativado.</p>}
+              {!isSelf && u.management_block === "master" && <p className="basis-full text-xs text-muted-foreground">Contas Master não podem ser desativadas.</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-border">
               <Button

@@ -92,6 +92,8 @@ export function UserFiltersBar({
           <SelectContent>
             <SelectItem value="all">Todos os Tipos</SelectItem>
             <SelectItem value="admin">Administrador</SelectItem>
+            <SelectItem value="comercial">Comercial</SelectItem>
+            <SelectItem value="curadoria">Curadoria</SelectItem>
             <SelectItem value="usuario">Usuário público</SelectItem>
             <SelectItem value="divulgador">Divulgador</SelectItem>
             <SelectItem value="estabelecimento">Estabelecimento</SelectItem>

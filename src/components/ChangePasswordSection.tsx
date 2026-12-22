@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { Loader2, KeyRound, ShieldCheck } from "lucide-react";
 
 interface Props {
-  /** When true, hides the "current password" field — used right after a temp-password login. */
+  /** When true, asks for the temporary password instead of the current password. */
   isTemporary?: boolean;
   /** Called after successful password change. */
   onSuccess?: () => void;
@@ -79,11 +79,7 @@ export function ChangePasswordSection({ isTemporary = false, onSuccess }: Props)
         return;
       }
 
-      // Clear must_change_password flag
-      await supabase
-        .from("profiles")
-        .update({ must_change_password: false })
-        .eq("user_id", user.id);
+      // A alteração confirmada pelo Auth limpa a exigência no banco.
       await refreshMustChangePassword();
 
       toast.success("Senha alterada!", {

@@ -55,9 +55,9 @@ export function ConfirmUserActionDialogs(p: Props) {
           if (p.deleteTarget) p.onConfirmDelete(p.deleteTarget);
           p.setDeleteTarget(null);
         }}
-        title="Excluir Usuário"
-        description="Esta ação é irreversível. Todos os dados, preferências e históricos deste usuário serão permanentemente removidos da plataforma."
-        confirmText="Excluir Permanentemente"
+        title="Desativar conta"
+        description={`Desativar a conta de ${p.deleteTarget?.responsible_name || p.deleteTarget?.email}? A pessoa perderá o acesso, mas os eventos já publicados e o histórico serão preservados.`}
+        confirmText="Desativar conta"
         variant="destructive"
       />
 
@@ -68,8 +68,8 @@ export function ConfirmUserActionDialogs(p: Props) {
           if (p.resetTarget) p.onConfirmReset(p.resetTarget);
           p.setResetTarget(null);
         }}
-        title="Resetar senha do usuário"
-        description={`Será gerada uma senha temporária para ${p.resetTarget?.responsible_name || p.resetTarget?.email}. A senha atual deixará de funcionar imediatamente e o usuário precisará trocá-la no próximo login.`}
+        title="Redefinir senha do usuário"
+        description={`Será gerada uma senha temporária para ${p.resetTarget?.responsible_name || p.resetTarget?.email}. A senha atual deixará de funcionar e a pessoa precisará trocar a senha temporária no próximo acesso.`}
         confirmText="Gerar senha temporária"
       />
     </>

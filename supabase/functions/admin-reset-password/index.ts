@@ -10,11 +10,18 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+const json = (data: object, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
+});
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS")
     return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Método não permitido." }, 405);
 
   try {
     const authHeader = req.headers.get("Authorization");
@@ -40,20 +47,9 @@ Deno.serve(async (req) => {
       });
     }
 
-    const [{ data: isAdmin }, { data: roles, error: rolesError }] = await Promise.all([
-      anonClient.rpc("is_admin_or_master", { p_user_id: caller.id }),
-      anonClient.from("user_roles").select("role").eq("user_id", caller.id),
-    ]);
-    const restricted = !!roles?.some(row => row.role === "senior") && !roles?.some(row => row.role === "master");
-    if (!isAdmin || rolesError || !roles?.length || restricted) {
-      return new Response(JSON.stringify({ error: restricted ? "Seu perfil permite visualizar, mas não alterar configurações do sistema." : "Forbidden" }), {
-        status: 403,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const { user_id, customNote } = await req.json();
-    if (typeof user_id !== "string" || !user_id) {
+    const body = await req.json().catch(() => null);
+    const { user_id, customNote } = body ?? {};
+    if (typeof user_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user_id)) {
       return new Response(JSON.stringify({ error: "user_id é obrigatório" }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -69,41 +65,39 @@ Deno.serve(async (req) => {
 
     const admin = createClient(supabaseUrl, serviceRoleKey);
 
-    // Block non-master from resetting a master user
-    const { data: targetIsMaster } = await admin.rpc("is_master", {
-      _user_id: user_id,
+    const { error: accessError } = await admin.rpc("manage_senior_users", {
+      p_actor: caller.id,
+      p_action: "reset_password",
+      p_target: user_id,
+      p_role: null,
     });
-    if (targetIsMaster) {
-      const { data: callerIsMaster } = await admin.rpc("is_master", {
-        _user_id: caller.id,
-      });
-      if (!callerIsMaster) {
-        return new Response(
-          JSON.stringify({ error: "Apenas um Master pode resetar outro Master." }),
-          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-        );
-      }
-    }
-
-    // Lookup target user's phone (from profile, or fallback to placeholder email digits)
-    const { data: profile } = await admin
-      .from("profiles")
-      .select("phone, responsible_name, nick_name")
-      .eq("user_id", user_id)
-      .maybeSingle();
-
-    const { data: targetUserData } = await admin.auth.admin.getUserById(user_id);
-    if (!targetUserData?.user) {
-      return new Response(JSON.stringify({ error: "Usuário não encontrado" }), {
-        status: 404,
+    if (accessError) {
+      const status = ({ "42501": 403, P0002: 404, "23514": 409 } as Record<string, number>)[accessError.code];
+      return new Response(JSON.stringify({ error: status ? accessError.message : "Não foi possível autorizar a redefinição." }), {
+        status: status ?? 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
+    const [{ data: profile, error: profileError }, { data: targetUserData }] = await Promise.all([
+      admin.from("profiles").select("phone, responsible_name, nick_name").eq("user_id", user_id).maybeSingle(),
+      admin.auth.admin.getUserById(user_id),
+    ]);
+    if (profileError) return json({ error: "Não foi possível consultar o perfil do usuário." }, 500);
+    if (!targetUserData?.user) return json({ error: "Usuário não encontrado." }, 404);
+    if (!profile) {
+      // Prepare older accounts without a profile before changing credentials.
+      const { error: createProfileError } = await admin.from("profiles").upsert(
+        { user_id, email: targetUserData.user.email ?? null },
+        { onConflict: "user_id", ignoreDuplicates: true },
+      );
+      if (createProfileError) return json({ error: "Não foi possível preparar o perfil para a redefinição." }, 500);
+    }
+
     let phone = profile?.phone || "";
     if (!phone) {
-      const emailLocal = targetUserData.user.email?.split("@")[0] ?? "";
-      if (/^\d+$/.test(emailLocal)) phone = emailLocal;
+      // Only synthetic phone accounts encode a WhatsApp number in the email address.
+      phone = targetUserData.user.email?.match(/^(\d+)@phone\.agendilha\.app$/i)?.[1] ?? "";
     }
     const phoneIsValid = !!phone && isValidBrazilianMobile(phone);
     const recipientName =
@@ -122,10 +116,19 @@ Deno.serve(async (req) => {
       });
     }
 
-    await admin
+    const { data: flaggedProfile, error: flagError } = await admin
       .from("profiles")
       .update({ must_change_password: true })
-      .eq("user_id", user_id);
+      .eq("user_id", user_id)
+      .select("user_id")
+      .maybeSingle();
+    if (flagError || !flaggedProfile) {
+      console.error("admin password reset: flag failed", flagError?.code ?? "profile_missing");
+      return new Response(JSON.stringify({ error: "A senha foi alterada, mas não foi possível exigir a troca no próximo acesso. Tente redefinir novamente." }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     // Audit log
     await admin.from("audit_logs").insert({
@@ -143,21 +146,16 @@ Deno.serve(async (req) => {
         })
       : null;
 
-    return new Response(
-      JSON.stringify({
-        success: true,
-        tempPassword,
-        whatsappUrl,
-        phone: phoneIsValid ? normalizePhone(phone) : phone || null,
-        phoneIsValid,
-        recipientName,
-      }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
-  } catch (err) {
-    return new Response(JSON.stringify({ error: (err as Error).message }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    return json({
+      success: true,
+      tempPassword,
+      whatsappUrl,
+      phone: phoneIsValid ? normalizePhone(phone) : phone || null,
+      phoneIsValid,
+      recipientName,
     });
+  } catch (err) {
+    console.error("admin password reset failed", err instanceof Error ? err.name : "unknown");
+    return json({ error: "Não foi possível redefinir a senha." }, 500);
   }
 });

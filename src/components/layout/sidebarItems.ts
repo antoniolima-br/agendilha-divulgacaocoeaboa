@@ -232,9 +232,9 @@ export const sidebarConfig: SidebarSection[] = [
       },
       {
         id: "divulgadores_admin",
-        label: "Divulgadores",
+        label: "Gestão de Usuários",
         path: ROUTES.ADMIN_USERS,
-        icon: Megaphone,
+        icon: Users,
         roles: ["admin", "master"]
       }
     ]

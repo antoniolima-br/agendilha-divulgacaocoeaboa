@@ -6,6 +6,7 @@ const headers = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Content-Type": "application/json",
+  "Cache-Control": "no-store",
 };
 const json = (value: object, status = 200) => new Response(JSON.stringify(value), { status, headers });
 const blocked = "Seu perfil permite visualizar, mas não alterar configurações do sistema.";
@@ -25,10 +26,11 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Pedido inválido." }, 400);
     const { action } = body;
-    if (!["invite", "assign_role", "deactivate", "archive"].includes(action)) {
+    if (!["invite", "create", "assign_role", "deactivate", "archive"].includes(action)) {
       return json({ error: "Ação inválida." }, 400);
     }
-    if (action !== "invite" && (typeof body.user_id !== "string" || !uuid.test(body.user_id))) {
+    const isNewAccount = action === "invite" || action === "create";
+    if (!isNewAccount && (typeof body.user_id !== "string" || !uuid.test(body.user_id))) {
       return json({ error: "Conta inválida." }, 400);
     }
     if (action === "assign_role" && body.role !== "user" && body.role !== "senior") {
@@ -42,7 +44,7 @@ Deno.serve(async (req) => {
     const { error } = await service.rpc("manage_senior_users", {
       p_actor: user.id,
       p_action: action,
-      p_target: action === "invite" ? null : body.user_id,
+      p_target: isNewAccount ? null : body.user_id,
       p_role: action === "assign_role" ? body.role : null,
     });
     if (error) {
@@ -51,13 +53,34 @@ Deno.serve(async (req) => {
       console.error("manage_senior_users failed", error.code);
       return json({ error: "Não foi possível concluir a ação." }, 500);
     }
-    if (action !== "invite") return json({ ok: true });
+    if (!isNewAccount) return json({ ok: true });
 
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     if (name.length < 2 || name.length > 120 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
         || email.endsWith("@phone.agendilha.app")) {
-      return json({ error: "Informe um nome e um e-mail válido para o convite." }, 400);
+      return json({ error: "Informe um nome e um e-mail válido." }, 400);
+    }
+    if (action === "create") {
+      if (!["admin", "comercial", "curadoria", "divulgador"].includes(body.role)) {
+        return json({ error: "Selecione um perfil válido." }, 400);
+      }
+      const tempPassword = generateTempPassword(12);
+      const { error: createError } = await service.auth.admin.createUser({
+        email,
+        password: tempPassword,
+        email_confirm: true,
+        user_metadata: { name },
+        app_metadata: { admin_account_setup: { actor: user.id, profile: body.role } },
+      });
+      if (createError) {
+        if (["email_exists", "user_already_exists"].includes(createError.code ?? "")) {
+          return json({ error: "Já existe uma conta com este e-mail." }, 409);
+        }
+        console.error("admin user creation failed", createError.code);
+        return json({ error: "Não foi possível criar a conta." }, 500);
+      }
+      return json({ tempPassword }, 201);
     }
     // Invite only: the administrator never sees or supplies another user's password.
     const { error: inviteError } = await service.auth.admin.inviteUserByEmail(email, { data: { name } });
