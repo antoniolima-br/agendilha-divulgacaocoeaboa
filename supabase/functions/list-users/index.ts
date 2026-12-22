@@ -22,7 +22,7 @@ Deno.serve(async (req) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-    // Verify caller is admin using their JWT
+    // Verify read access using the caller's JWT before using the service role.
     const anonClient = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
       global: { headers: { Authorization: authHeader } },
     });
@@ -34,12 +34,11 @@ Deno.serve(async (req) => {
       });
     }
 
-    const { data: isAdmin } = await anonClient.rpc("is_admin_or_master", {
+    const { data: canReadUsers, error: accessError } = await anonClient.rpc("is_admin_or_master", {
       p_user_id: user.id,
     });
 
-
-    if (!isAdmin) {
+    if (accessError || canReadUsers !== true) {
       return new Response(JSON.stringify({ error: "Forbidden" }), {
         status: 403,
         headers: { ...corsHeaders, "Content-Type": "application/json" },

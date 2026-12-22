@@ -34,7 +34,7 @@ export function SidebarMenu({ onClose }: Props) {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
   const { name, initials, loaded: badgeLoaded } = useUserBadge();
-  const { isMaster, isAdmin, isPromoter } = useAppPermissions();
+  const { isMaster, isSenior, isAdmin, isPromoter } = useAppPermissions();
   const { savedCount } = useSubmissions();
   const [openSubmenus, setOpenSubmenus] = useState<Record<string, boolean>>({});
   const { data: pendingCount = 0 } = useSubmissionsCount(
@@ -44,7 +44,7 @@ export function SidebarMenu({ onClose }: Props) {
 
   const getCurrentRole = (): Role => {
     if (!user) return "public_guest";
-    if (isMaster) return "master";
+    if (isMaster || isSenior) return "master";
     if (isAdmin) return "admin";
     if (isPromoter) return "promoter";
     return "public_registered";
@@ -66,10 +66,10 @@ export function SidebarMenu({ onClose }: Props) {
   const marketingAccess = useMarketingAccess(user?.id);
   const filterItemsByRoleAndRoute = (items: SidebarItem[]) => {
     return items.filter(item => {
-      if (item.id === "marketing_dispatch") return !!user && marketingAccess.data === true && routeExists(item.path);
-      if (item.id === "anuncios_admin") return canModerateAds && routeExists(item.path);
+      if (item.id === "marketing_dispatch") return !!user && (isSenior || marketingAccess.data === true) && routeExists(item.path);
+      if (item.id === "anuncios_admin") return (isSenior || canModerateAds) && routeExists(item.path);
       if (item.id === "promoter_wallet") return !!user && isDivulgador && routeExists(item.path);
-      if (item.id === "credit_reconciliation") return !financeAccess.isError && financeAccess.data === true && routeExists(item.path);
+      if (item.id === "credit_reconciliation") return (isSenior || (!financeAccess.isError && financeAccess.data === true)) && routeExists(item.path);
       const hasRole = item.roles.includes(currentRole);
       if (!hasRole) return false;
       return routeExists(item.path);
@@ -113,7 +113,7 @@ export function SidebarMenu({ onClose }: Props) {
               </div>
               <div className="mt-1">
                 <Badge variant="outline" className="px-2 py-0.5 text-[10px] font-black uppercase tracking-widest bg-muted/50 text-muted-foreground border-border/50">
-                  {roleLabels[currentRole]}
+                  {isSenior ? "Administrador Sênior" : roleLabels[currentRole]}
                 </Badge>
               </div>
             </div>

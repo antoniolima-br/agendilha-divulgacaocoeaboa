@@ -18,7 +18,7 @@ type SendRow = Recipient & { mine: boolean | null };
 type Detail = { recipients: SendRow[]; history: HistoryEntry[] };
 type Operation = { action: string; payload: Record<string, unknown>; recipient?: SendRow };
 
-export function DispatchDetail({ campaign, accountId, onEdit }: { campaign: Campaign; accountId: string; onEdit: () => void }) {
+export function DispatchDetail({ campaign, accountId, onEdit, readOnly = false }: { campaign: Campaign; accountId: string; onEdit: () => void; readOnly?: boolean }) {
   const client = useQueryClient();
   const [offset, setOffset] = useState(0);
   const [openMessage, setOpenMessage] = useState<{ claim: Claim; recipient: SendRow } | null>(null);
@@ -61,12 +61,12 @@ export function DispatchDetail({ campaign, accountId, onEdit }: { campaign: Camp
         <details className="rounded-xl border bg-muted/30 p-3 text-sm"><summary className="cursor-pointer font-medium">Prévia da mensagem</summary><p className="mt-2 whitespace-pre-wrap break-words">{campaignMessage(campaign, "[link individual de descadastro]")}</p></details>
         {campaign.status === "review" && !campaign.scheduled_at && <p className="text-sm text-muted-foreground">Volte ao rascunho para definir a data e o horário antes de agendar.</p>}
         {campaign.status === "scheduled" && <p className="text-sm text-muted-foreground">{isDue ? "Fila liberada para envio manual. Confirme somente depois de enviar no seu aplicativo." : "A fila ficará disponível no horário agendado. Nenhuma mensagem será enviada automaticamente."}</p>}
-        <div className="flex flex-wrap gap-2">
+        {!readOnly && <div className="flex flex-wrap gap-2">
           {campaign.status === "draft" && <><Button variant="outline" onClick={onEdit}>Editar rascunho</Button><Button onClick={() => changeStatus("review")} disabled={operation.isPending}>Solicitar aprovação</Button></>}
           {campaign.status === "review" && <><Button variant="outline" onClick={() => changeStatus("draft")} disabled={operation.isPending}>Voltar ao rascunho</Button><Button onClick={() => changeStatus("scheduled")} disabled={operation.isPending || !campaign.scheduled_at}>Aprovar e agendar</Button></>}
           {campaign.status === "scheduled" && allResolved && campaign.sent > 0 && <Button disabled={operation.isPending} onClick={() => changeStatus("sent")}>Finalizar envios</Button>}
           {(campaign.status === "sent" || (campaign.status === "scheduled" && allResolved && !campaign.sent)) && <Button disabled={operation.isPending} onClick={() => changeStatus("completed")}>Concluir campanha</Button>}
-        </div>
+        </div>}
       </CardContent>
     </Card>
     {campaign.total > 0 && <Card><CardHeader><CardTitle className="text-lg">Indicadores do disparo</CardTitle></CardHeader><CardContent><dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[
@@ -77,12 +77,12 @@ export function DispatchDetail({ campaign, accountId, onEdit }: { campaign: Camp
       {campaign.total > 0 && <Card><CardHeader><CardTitle className="text-lg">Destinatários</CardTitle></CardHeader><CardContent className="space-y-3">
         <ul className="divide-y rounded-xl border px-3">{detail.data.recipients.map(row => <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={row.id}>
           <div className="space-y-1"><p className="text-sm font-medium">{row.name || `Contato ${row.id.slice(0, 8)}`}</p><div className="flex flex-wrap gap-1"><Badge variant="outline">{recipientLabels[row.state]}</Badge>{row.unsubscribed && <Badge variant="secondary">Descadastrado</Badge>}</div></div>
-          <div className="flex flex-wrap gap-2">
+          {!readOnly && <div className="flex flex-wrap gap-2">
             {campaign.status === "scheduled" && row.state === "pending" && !row.unsubscribed && <Button variant="outline" size="sm" onClick={() => sendAction("claim", row)} disabled={!isDue || operation.isPending}>Preparar envio</Button>}
             {campaign.status === "scheduled" && row.state === "claimed" && row.mine && <Button variant="outline" size="sm" onClick={() => setConfirm({ action: "confirm", recipient: row })} disabled={operation.isPending}>Confirmar envio</Button>}
             {campaign.status === "scheduled" && (row.state === "pending" || row.state === "claimed") && <Button variant="ghost" size="sm" onClick={() => setConfirm({ action: "skip", recipient: row })} disabled={operation.isPending}>Não enviado</Button>}
             {row.state === "sent" && <Button variant="outline" size="sm" onClick={() => setMetricForm({ id: row.id, values: { delivered: row.delivered, read: row.read, clicked: row.clicked, replied: row.replied } })}>Registrar métricas</Button>}
-          </div>
+          </div>}
         </li>)}</ul>
         {(offset > 0 || detail.data.recipients.length === 50) && <div className="flex gap-2"><Button variant="outline" size="sm" disabled={!offset} onClick={() => setOffset(offset - 50)}>Anterior</Button><Button variant="outline" size="sm" disabled={detail.data.recipients.length !== 50} onClick={() => setOffset(offset + 50)}>Próxima</Button></div>}
       </CardContent></Card>}

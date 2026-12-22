@@ -67,7 +67,7 @@ function safeImageUrl(raw: string) {
   } catch { return undefined; }
 }
 
-export function MarketingResults({ accountId, initialView = "summary" }: { accountId: string; initialView?: "summary" | "results" }) {
+export function MarketingResults({ accountId, initialView = "summary", readOnly = false }: { accountId: string; initialView?: "summary" | "results"; readOnly?: boolean }) {
   const today = brasiliaToday();
   const [view, setView] = useState<string>(initialView);
   const [period, setPeriod] = useState<Period>("week");
@@ -101,10 +101,10 @@ export function MarketingResults({ accountId, initialView = "summary" }: { accou
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1"><h3 className="flex items-center gap-2 font-bold"><BarChart3 className="h-5 w-5 text-primary" /> Painel do período</h3>
           <p className="text-sm text-muted-foreground">Acompanhe a divulgação com os dados registrados pela equipe. O alcance é a soma informada pelos canais, não uma contagem de pessoas únicas.</p></div>
-        <div className="flex flex-wrap gap-2">
+        {!readOnly && <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={!targets.length} onClick={() => setMode("manual")}><Plus className="mr-1.5 h-4 w-4" /> Registrar métricas</Button>
           <Button size="sm" variant="outline" disabled={!targets.length} onClick={() => setMode("csv")}><FileUp className="mr-1.5 h-4 w-4" /> Importar CSV</Button>
-        </div>
+        </div>}
       </div>
       {query.isSuccess && !targets.length && <p className="text-sm text-muted-foreground">Cadastre um evento ou campanha para começar a registrar métricas.</p>}
       <div className="flex flex-wrap items-end gap-3">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { handleError } from "@/lib/error-handler";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -42,27 +42,24 @@ interface AuditLog {
 
 export default function AdminAuditLogs() {
   const { user } = useAuth();
-  const { hasPermission, loading: permsLoading } = useAppPermissions();
+  const { hasPermission, isMaster, isSenior, loading: permsLoading } = useAppPermissions();
+  const canReadAudit = hasPermission('audit_logs.read');
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchLogs = async () => {
+  const fetchLogs = useCallback(async () => {
+    if (!user || !canReadAudit) return;
     setLoading(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.user) return;
-
-      const { data: isMaster } = await supabase.rpc('is_master', { _user_id: session.user.id });
-
       let query = supabase
         .from('audit_logs')
         .select(`
           *,
           actor:profiles!audit_logs_actor_id_fkey(responsible_name)
         `);
-      
-      if (!isMaster) {
-        query = query.eq('actor_id', session.user.id);
+
+      if (!isMaster && !isSenior) {
+        query = query.eq('actor_id', user.id);
       }
 
       const { data, error } = await query
@@ -70,7 +67,6 @@ export default function AdminAuditLogs() {
         .limit(100);
 
       if (error) throw error;
-      
       setLogs(data.map(log => ({
         ...log,
         actor_name: (log.actor as any)?.responsible_name || 'Sistema/Removido'
@@ -80,13 +76,11 @@ export default function AdminAuditLogs() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user, canReadAudit, isMaster, isSenior]);
 
   useEffect(() => {
-    if (hasPermission('audit_logs.read')) {
-      fetchLogs();
-    }
-  }, [hasPermission]);
+    void fetchLogs();
+  }, [fetchLogs]);
 
   if (permsLoading) return <LoadingState fullPage message="Verificando permissões..." />;
   if (!hasPermission('audit_logs.read')) return <Navigate to="/" replace />;

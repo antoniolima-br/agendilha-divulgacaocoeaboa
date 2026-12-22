@@ -19,6 +19,15 @@ interface AppShellProps {
   maxWidth?: "sm" | "md" | "lg" | "xl" | "full";
 }
 
+export function SeniorReadOnlyNotice() {
+  return (
+    <div role="status" className="mb-4 rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm text-foreground">
+      <strong className="block">Administrador Sênior · Somente leitura</strong>
+      Seu perfil permite visualizar, mas não alterar configurações do sistema.
+    </div>
+  );
+}
+
 export function AppShell({ 
   children, 
   showSidebar = false,
@@ -26,12 +35,11 @@ export function AppShell({
 }: AppShellProps) {
   const isMobile = useIsMobile();
   const { user } = useAuth();
-  const { isAdmin, isMaster, isPromoter } = useAppPermissions();
+  const { isAdmin, isMaster, isSenior, isPromoter } = useAppPermissions();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
 
-  // Automatically show sidebar for admins/masters if not explicitly false
-  const effectiveShowSidebar = showSidebar || (isAdmin || isMaster || isPromoter);
+  const effectiveShowSidebar = showSidebar || isAdmin || isMaster || isSenior || isPromoter;
   
   // Close mobile menu when route changes
   useEffect(() => {

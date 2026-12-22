@@ -40,11 +40,11 @@ import {
 
 export default function AdminAtrativos() {
   const { user, loading: authLoading } = useAuth();
-  const { isAdmin, isMaster, isCollaborator, hasPermission, loading: permsLoading } = useAppPermissions();
+  const { isAdmin, isMaster, isSenior, isCollaborator, hasPermission, loading: permsLoading } = useAppPermissions();
   const canManage = isAdmin || isMaster || isCollaborator || hasPermission("events.update");
   const canEdit = isAdmin || isMaster || hasPermission("events.update");
   const canDelete = isAdmin || isMaster || hasPermission("events.delete");
-  const { data: rows = [], isLoading: loading } = useAllAtrativos(canManage);
+  const { data: rows = [], isLoading: loading } = useAllAtrativos(canManage || isSenior);
   const upsert = useUpsertAtrativo();
   const remove_ = useDeleteAtrativo();
 
@@ -145,7 +145,7 @@ export default function AdminAtrativos() {
   }
 
   if (authLoading || permsLoading) return <LoadingState fullPage message="Verificando permissões..." />;
-  if (!user || (!canManage && !isCollaborator)) return <Navigate to="/" replace />;
+  if (!user || (!canManage && !isCollaborator && !isSenior)) return <Navigate to="/" replace />;
 
   return (
     <PageContainer maxWidth="5xl">
@@ -158,10 +158,10 @@ export default function AdminAtrativos() {
               <Sparkles className="h-4 w-4 text-primary" />
               <span className="text-sm font-bold">{rows.length}</span>
             </div>
-            <Button size="sm" className="gap-2" onClick={() => setShowNew((v) => !v)}>
+            {!isSenior && <Button size="sm" className="gap-2" onClick={() => setShowNew((v) => !v)}>
               <Plus className="h-4 w-4" />
               Novo
-            </Button>
+            </Button>}
           </div>
         }
       />

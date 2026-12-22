@@ -55,8 +55,11 @@ const GROUP_LABELS: Record<string, string> = {
 
 const GROUP_ORDER = ["admin", "divulgador", "artist", "estabelecimento", "usuario"];
 
+import { useAppPermissions } from "@/hooks/useAppPermissions";
+
 export default function AdminUsers() {
   const { user, isAdmin, loading: authLoading } = useAuth();
+  const { isSenior, loading: permissionsLoading } = useAppPermissions();
   const [users, setUsers] = useState<UserWithRole[]>([]);
   const [loading, setLoading] = useState(true);
   const [toggling, setToggling] = useState<string | null>(null);
@@ -89,7 +92,7 @@ export default function AdminUsers() {
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
       // Hierarquia de Master
-      if (!isMaster && (u.status === 'admin' || u.status === 'master')) return false;
+      if (!isMaster && !isSenior && (u.status === 'admin' || u.status === 'master')) return false;
 
       // Filtro de Busca (Nome ou Email)
       if (filterSearch && !u.responsible_name?.toLowerCase().includes(filterSearch.toLowerCase()) && !u.email?.toLowerCase().includes(filterSearch.toLowerCase())) return false;
@@ -119,12 +122,12 @@ export default function AdminUsers() {
 
     return true;
     });
-  }, [users, isMaster, filterSearch, filterType, filterStatus, filterPeriod]);
+  }, [users, isMaster, isSenior, filterSearch, filterType, filterStatus, filterPeriod]);
 
   // KPIs gerais (sobre todos os usuários visíveis para o admin atual)
   const visibleUsers = useMemo(
-    () => (isMaster ? users : users.filter((u) => u.status !== 'admin' && u.status !== 'master')),
-    [users, isMaster]
+    () => (isMaster || isSenior ? users : users.filter((u) => u.status !== 'admin' && u.status !== 'master')),
+    [users, isMaster, isSenior]
   );
   const kpis = useMemo(() => ({
     total: visibleUsers.length,
@@ -227,10 +230,16 @@ export default function AdminUsers() {
 
   useEffect(() => {
     if (!user) return;
+    if (isSenior) {
+      setIsMaster(true); // Mesma abrangência da lista; as ações não são montadas no modo Sênior.
+      return;
+    }
+    let current = true;
     supabase.rpc("is_master", { _user_id: user.id }).then(({ data }) => {
-      setIsMaster(data === true);
+      if (current) setIsMaster(data === true);
     });
-  }, [user]);
+    return () => { current = false; };
+  }, [user, isSenior]);
 
   function startEdit(u: UserWithRole) {
     setEditingId(u.id);
@@ -286,8 +295,8 @@ export default function AdminUsers() {
   }
 
   useEffect(() => {
-    if (isAdmin) fetchUsers();
-  }, [isAdmin]);
+    if (user) fetchUsers();
+  }, [user?.id]);
 
   async function toggleAdmin(targetUser: UserWithRole) {
     if (targetUser.id === user?.id) {
@@ -417,8 +426,40 @@ export default function AdminUsers() {
     setResetting(null);
   }
 
-  if (authLoading) return <LoadingState fullPage message="Verificando permissões..." />;
-  if (!user || !isAdmin) return <Navigate to="/" replace />;
+  if (authLoading || permissionsLoading) return <LoadingState fullPage message="Verificando permissões..." />;
+  if (!user || (!isAdmin && !isSenior)) return <Navigate to="/" replace />;
+
+  if (isSenior) return (
+    <PageContainer className="space-y-6" maxWidth="5xl">
+      <SectionHeader
+        title="Gestão de Usuários"
+        subtitle="Consulta de contas e papéis administrativos."
+        rightElement={
+          <Button variant="outline" size="sm" onClick={exportToPDF}>
+            Exportar PDF
+          </Button>
+        }
+      />
+      <UserKpis kpis={kpis as UserKpisData} />
+      <label className="block space-y-2 text-sm font-medium">
+        <span>Buscar usuários</span>
+        <input value={filterSearch} onChange={(event) => { setFilterSearch(event.target.value); setCurrentPage(1); }} className="block w-full rounded-md border border-input bg-background px-3 py-2" />
+      </label>
+      {loading ? <LoadingState message="Carregando lista de usuários..." /> : filteredUsers.length === 0 ? (
+        <EmptyState icon={Users} title="Nenhum usuário encontrado" />
+      ) : (
+        <ul className="divide-y rounded-lg border border-border bg-card">
+          {filteredUsers.map((account) => (
+            <li key={account.id} className="space-y-1 p-4">
+              <p className="font-semibold">{account.responsible_name || account.email || "Sem nome"}</p>
+              <p className="text-sm text-muted-foreground break-words">{account.email} · {formatPhone(account.phone)}</p>
+              <p className="text-sm text-muted-foreground">{GROUP_LABELS[userGroup(account)]}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </PageContainer>
+  );
 
   return (
     <PageContainer className="space-y-8" maxWidth="5xl">

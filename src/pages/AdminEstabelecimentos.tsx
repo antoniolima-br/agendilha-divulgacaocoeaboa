@@ -25,8 +25,8 @@ import {
 
 export default function AdminEstabelecimentos() {
   const { user, loading: authLoading } = useAuth();
-  const { isAdmin, isMaster, loading: permsLoading } = useAppPermissions();
-  const { data: rowsRaw = [], isLoading: loading } = useAllEstabelecimentos(isAdmin);
+  const { isAdmin, isMaster, isSenior, loading: permsLoading } = useAppPermissions();
+  const { data: rowsRaw = [], isLoading: loading } = useAllEstabelecimentos(isAdmin || isSenior);
   const rows = rowsRaw as EstabelecimentoRow[];
   const upsert = useUpsertEstabelecimento();
   const remove_ = useDeleteEstabelecimento();
@@ -106,23 +106,23 @@ export default function AdminEstabelecimentos() {
   }
 
   if (authLoading || permsLoading) return <LoadingState fullPage message="Verificando permissões..." />;
-  if (!user || !isAdmin) return <Navigate to="/" replace />;
+  if (!user || (!isAdmin && !isSenior)) return <Navigate to="/" replace />;
 
   return (
     <PageContainer maxWidth="5xl">
       <SectionHeader
         title="Estabelecimentos"
-        subtitle="Locais cadastrados na agenda — clique no card para ver os detalhes e editar."
+        subtitle={isSenior ? "Consulte os locais cadastrados na agenda." : "Locais cadastrados na agenda — clique no card para ver os detalhes e editar."}
         rightElement={
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 px-4 py-2 bg-muted/50 rounded-full border border-border">
               <Building2 className="h-4 w-4 text-primary" />
               <span className="text-sm font-bold">{rows.length}</span>
             </div>
-            <Button size="sm" className="gap-2" onClick={() => setShowNew((v) => !v)}>
+            {!isSenior && <Button size="sm" className="gap-2" onClick={() => setShowNew((v) => !v)}>
               <Plus className="h-4 w-4" />
               Novo
-            </Button>
+            </Button>}
           </div>
         }
       />
@@ -178,12 +178,7 @@ export default function AdminEstabelecimentos() {
             <EstabelecimentoCard
               key={e.id}
               estab={e}
-              canEdit={
-                isMaster ||
-                isAdmin ||
-                e.responsavel_id === user.id ||
-                e.created_by === user.id
-              }
+              canEdit={!isSenior && (isAdmin || e.responsavel_id === user.id || e.created_by === user.id)}
               canDelete={isMaster || isAdmin}
               canApprove={isMaster || isAdmin}
               onSave={handleSave}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { useUserBadge } from "@/hooks/useUserBadge";
+import { useAppPermissions } from "@/hooks/useAppPermissions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -104,7 +104,8 @@ function downloadCSV(rows: RankRow[], filename: string) {
 
 export default function Ranking() {
   const { user, loading: authLoading } = useAuth();
-  const { status, loaded: badgeLoaded } = useUserBadge();
+  const { isMaster, isSenior, loading: permissionsLoading } = useAppPermissions();
+  const canReadRanking = isMaster || isSenior;
 
   const [period, setPeriod] = useState<Period>("month");
   const [category, setCategory] = useState<string>("all");
@@ -177,9 +178,9 @@ export default function Ranking() {
   }
 
   useEffect(() => {
-    if (status === "master") load();
+    if (user && canReadRanking) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, period, category, customFrom, customTo]);
+  }, [user?.id, canReadRanking, period, category, customFrom, customTo]);
 
   const sorted = useMemo(() => {
     const arr = [...rows];
@@ -209,11 +210,11 @@ export default function Ranking() {
     );
   }
 
-  if (authLoading || !badgeLoaded) {
+  if (authLoading || permissionsLoading) {
     return <LoadingState fullPage message="Montando o ranking…" />;
   }
   if (!user) return <Navigate to="/auth" replace />;
-  if (status !== "master") return <Navigate to="/" replace />;
+  if (!canReadRanking) return <Navigate to="/" replace />;
 
   const filename = `ranking-${period}${category !== "all" ? `-${category}` : ""}-${new Date().toISOString().slice(0, 10)}.csv`;
 

@@ -32,10 +32,13 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Caller must be master
-    const { data: isMaster } = await anonClient.rpc("is_admin_or_master", { p_user_id: user.id });
-    if (!isMaster) {
-      return new Response(JSON.stringify({ error: "Forbidden — master only" }), {
+    const [{ data: allowed }, { data: roles, error: rolesError }] = await Promise.all([
+      anonClient.rpc("is_admin_or_master", { p_user_id: user.id }),
+      anonClient.from("user_roles").select("role").eq("user_id", user.id),
+    ]);
+    const restricted = roles?.some(row => row.role === "senior") && !roles.some(row => row.role === "master");
+    if (!allowed || rolesError || !roles?.length || restricted) {
+      return new Response(JSON.stringify({ error: restricted ? "Seu perfil permite visualizar, mas não alterar configurações do sistema." : "Forbidden" }), {
         status: 403,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });

@@ -18,7 +18,7 @@ const suggestions: Partial<Record<keyof Criteria, string>> = {
   frequencies: "Ex.: semanal, mensal, ocasional", sources: "Ex.: home", tags: "Ex.: família, vip",
 };
 
-export function VipAudience({ segments, accountId }: { segments: Segment[]; accountId: string }) {
+export function VipAudience({ segments, accountId, readOnly = false }: { segments: Segment[]; accountId: string; readOnly?: boolean }) {
   const [editing, setEditing] = useState<Segment>({ id: "", name: "", criteria: {} });
   const [values, setValues] = useState<Partial<Record<keyof Criteria, string>>>({});
   const [search, setSearch] = useState("");
@@ -60,7 +60,7 @@ export function VipAudience({ segments, accountId }: { segments: Segment[]; acco
   }
   return (
     <div className="space-y-5">
-      <form onSubmit={e => { e.preventDefault(); save.mutate(); }}>
+      <form onSubmit={e => { e.preventDefault(); if (!readOnly) save.mutate(); }}>
         <Card>
           <CardHeader><CardTitle className="text-lg">Segmentos da Base VIP</CardTitle></CardHeader>
           <CardContent className="space-y-4">
@@ -75,7 +75,7 @@ export function VipAudience({ segments, accountId }: { segments: Segment[]; acco
               <Label htmlFor={`vip-${key}`}>{label}</Label><Input id={`vip-${key}`} placeholder={suggestions[key]} value={values[key] || ""} onChange={e => { setValues({ ...values, [key]: e.target.value }); setOffset(0); }} />
             </div>)}</div>
             <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" disabled={save.isPending || !editing.name.trim()}>{save.isPending ? "Salvando…" : "Salvar segmento"}</Button>
+              {!readOnly && <Button type="submit" disabled={save.isPending || !editing.name.trim()}>{save.isPending ? "Salvando…" : "Salvar segmento"}</Button>}
               {audience.data && <p className="text-sm text-muted-foreground">{audience.data.total} contatos no segmento · {audience.data.email} elegíveis para e-mail · {audience.data.whatsapp} para WhatsApp</p>}
               {audience.isError && <p role="alert" className="text-sm text-destructive">Não foi possível contar os contatos. Confira os filtros.</p>}
             </div>
@@ -86,7 +86,7 @@ export function VipAudience({ segments, accountId }: { segments: Segment[]; acco
         <Label htmlFor="vip-search">Buscar nos contatos filtrados</Label><Input id="vip-search" value={search} maxLength={100} onChange={e => { setSearch(e.target.value); setOffset(0); }} placeholder="Nome ou e-mail" />
         {contacts.isPending ? <LoadingState message="Buscando contatos…" /> : contacts.isError ? <p role="alert" className="text-sm text-destructive">Não foi possível carregar os contatos.</p> : contacts.data.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum contato nesta página.</p> : <ul className="divide-y rounded-xl border px-3">{contacts.data.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
           <div className="min-w-0"><p className="text-sm font-medium">{row.name || "Sem nome"}</p><p className="break-all text-xs text-muted-foreground">{row.email} · {row.neighborhood || "Bairro não informado"} · {row.source || "Origem não informada"}</p></div>
-          <div className="flex flex-wrap items-center gap-2">{row.email_ok && <Badge variant="secondary">E-mail</Badge>}{row.whatsapp_ok && <Badge variant="secondary">WhatsApp</Badge>}{!row.email_ok && !row.whatsapp_ok && <Badge variant="outline">Sem canal elegível</Badge>}<Button size="sm" variant="outline" onClick={() => setContact(row)}>Editar perfil</Button></div>
+          <div className="flex flex-wrap items-center gap-2">{row.email_ok && <Badge variant="secondary">E-mail</Badge>}{row.whatsapp_ok && <Badge variant="secondary">WhatsApp</Badge>}{!row.email_ok && !row.whatsapp_ok && <Badge variant="outline">Sem canal elegível</Badge>}{!readOnly && <Button size="sm" variant="outline" onClick={() => setContact(row)}>Editar perfil</Button>}</div>
         </li>)}</ul>}
         {(offset > 0 || contacts.data?.length === pageSize) && <div className="flex gap-2"><Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(offset - pageSize)}>Anterior</Button><Button variant="outline" size="sm" disabled={contacts.data?.length !== pageSize} onClick={() => setOffset(offset + pageSize)}>Próxima</Button></div>}
       </CardContent></Card>

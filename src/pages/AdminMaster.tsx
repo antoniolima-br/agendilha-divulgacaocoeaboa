@@ -34,9 +34,9 @@ import { supabase } from "@/integrations/supabase/client";
 
 export default function AdminMaster() {
   const { user, loading: authLoading } = useAuth();
-  const { isMaster, loading: permsLoading } = useAppPermissions();
+  const { isMaster, isSenior, loading: permsLoading } = useAppPermissions();
 
-  const canLoadMasterData = !authLoading && !permsLoading && !!user && isMaster;
+  const canLoadMasterData = !authLoading && !permsLoading && !!user && (isMaster || isSenior);
   const {
     data: stats = { users: 0, admins: 0, approved: 0, newsletter: 0 },
     isLoading: loading,

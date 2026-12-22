@@ -64,6 +64,12 @@ export function computePermissions(input: {
 }): { roles: string[]; permissions: Set<PermissionName> } {
   const roleNames = [...input.roleNames];
   const permissions = new Set<PermissionName>();
+  // Um vínculo Master explícito mantém as permissões integrais. O vínculo
+  // Sênior, por si só ou junto de papéis operacionais, não concede escrita.
+  if (roleNames.includes("senior") && !roleNames.includes("master")) {
+    return { roles: roleNames, permissions: new Set<PermissionName>(["events.read", "users.read", "audit_logs.read"]) };
+  }
+
   const isAdminRole = roleNames.includes("admin") || roleNames.includes("master");
 
   if (isAdminRole) {
@@ -156,13 +162,13 @@ export function useAppPermissions() {
   // intermitências no acesso ao Painel Master.
   const loading = !!userId && isLoading && !data;
 
+  const isMaster = roles.includes("master");
   const hasPermission = (permission: PermissionName) => permissions.has(permission);
   const hasRole = (role: string) => roles.includes(role);
-
-  const isMaster = roles.includes("master");
-  const isAdmin = roles.includes("admin") || isMaster;
-  const isPromoter = roles.includes("promoter");
-  const isCollaborator = roles.includes("collaborator") || isAdmin;
+  const isSenior = roles.includes("senior") && !isMaster;
+  const isAdmin = !isSenior && (roles.includes("admin") || isMaster);
+  const isPromoter = !isSenior && roles.includes("promoter");
+  const isCollaborator = !isSenior && (roles.includes("collaborator") || isAdmin);
 
   return {
     permissions,
@@ -171,6 +177,7 @@ export function useAppPermissions() {
     hasPermission,
     hasRole,
     isMaster,
+    isSenior,
     isAdmin,
     isPromoter,
     isCollaborator,

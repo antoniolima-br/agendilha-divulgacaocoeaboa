@@ -63,8 +63,12 @@ export default function AdminEvents() {
 
 function AdminEventsInner() {
   const { user, loading: authLoading } = useAuth();
-  const { hasPermission, loading: permsLoading } = useAppPermissions();
+  const { hasPermission, isSenior, loading: permsLoading } = useAppPermissions();
   const canRead = hasPermission('events.read');
+  const blockedForSenior = () => {
+    if (isSenior) toast.info("Seu perfil permite visualizar, mas não alterar configurações do sistema.");
+    return isSenior;
+  };
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -122,6 +126,7 @@ function AdminEventsInner() {
   }, []);
 
   async function handleDelete(id: string) {
+    if (blockedForSenior()) return;
     const { error } = await supabase.from("submissions").delete().eq("id", id);
     if (error) {
       handleError(error, "Erro ao remover evento");
@@ -133,6 +138,7 @@ function AdminEventsInner() {
   }
 
   function openReview(sub: Submission, kind: "approved" | "rejected" | "ajuste") {
+    if (blockedForSenior()) return;
     const template = templates[kind === "ajuste" ? "rejected" : kind];
     if (!template && kind !== "ajuste") {
       toast.error("Template do WhatsApp ainda não carregado. Tente novamente em alguns segundos.");
@@ -272,6 +278,7 @@ function AdminEventsInner() {
   };
 
   async function handleModerationChange(id: string, newModerationStatus: string) {
+    if (blockedForSenior()) return;
     const { error } = await supabase.from("submissions").update({ 
       moderation_status: newModerationStatus 
     }).eq("id", id);
@@ -285,6 +292,7 @@ function AdminEventsInner() {
   }
 
   async function toggleHighlight(id: string, current: boolean) {
+    if (blockedForSenior()) return;
     const { error } = await supabase.from("submissions").update({ is_highlight: !current }).eq("id", id);
     if (error) {
       handleError(error, "Erro ao atualizar destaque");

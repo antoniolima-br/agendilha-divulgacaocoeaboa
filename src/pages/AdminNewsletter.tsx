@@ -27,9 +27,11 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useNewsletterSubscribers } from "@/data";
 import { exportRowsToCsv } from "@/lib/csv";
+import { useAppPermissions } from "@/hooks/useAppPermissions";
 
 export default function AdminNewsletter() {
   const { user, isAdmin, loading: authLoading } = useAuth();
+  const { isSenior } = useAppPermissions();
   const [search, setSearch] = useState("");
   const [neighborhoodFilter, setNeighborhoodFilter] = useState("all");
 
@@ -68,7 +70,7 @@ export default function AdminNewsletter() {
   };
 
   if (authLoading) return <LoadingState fullPage message="Carregando..." />;
-  if (!user || !isAdmin) return <Navigate to="/" replace />;
+  if (!user || (!isAdmin && !isSenior)) return <Navigate to="/" replace />;
 
   return (
     <div className="space-y-8 max-w-6xl mx-auto">

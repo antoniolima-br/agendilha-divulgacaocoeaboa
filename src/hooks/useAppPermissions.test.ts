@@ -23,6 +23,25 @@ describe("computePermissions", () => {
     expect(permissions.has("roles.manage")).toBe(true);
   });
 
+  it("Sênior só recebe consulta, mesmo com papéis operacionais", () => {
+    const { permissions } = computePermissions({
+      roleNames: ["senior", "admin", "promoter"],
+      collaborator: { can_submit: true, can_approve: true, can_edit: true, can_delete: true, is_active: true },
+      profileRole: "promoter",
+    });
+    expect(permissions).toEqual(new Set(["events.read", "users.read", "audit_logs.read"]));
+  });
+
+  it("Master explícito não perde permissões por também ter o papel Sênior", () => {
+    const { permissions } = computePermissions({
+      roleNames: ["senior", "master"],
+      collaborator: null,
+      profileRole: null,
+    });
+    expect(permissions.has("roles.manage")).toBe(true);
+    expect(permissions.has("events.approve")).toBe(true);
+  });
+
   it("colaborador ativo só ganha o que foi marcado", () => {
     const { roles, permissions } = computePermissions({
       roleNames: [],

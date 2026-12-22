@@ -19,35 +19,36 @@ function entryOrigin(e: CreditEntry) {
   return [e.credit_cents > 0 && `Créditos · ${creditMoney(e.credit_cents)}`, e.bonus_cents > 0 && `Bônus · ${creditMoney(e.bonus_cents)}`].filter(Boolean).join(" + ") || "Carteira";
 }
 
-export default function ContaCorrente({ finance = false }: { finance?: boolean }) {
+export default function ContaCorrente({ finance = false, readOnly = false }: { finance?: boolean; readOnly?: boolean }) {
   const { user } = useAuth();
   if (!user) return null;
-  return finance ? <Finance key={user.id} userId={user.id} /> : <Account key={user.id} userId={user.id} />;
+  if (!finance) return <Account key={user.id} userId={user.id} />;
+  return readOnly ? <FinanceOrders key={user.id} userId={user.id} readOnly /> : <Finance key={user.id} userId={user.id} />;
 }
 
 function Finance({ userId }: { userId: string }) {
   const access = useFinanceCreditAccess(userId);
   if (access.isPending) return <p className="p-4" role="status">Verificando acesso ao Financeiro…</p>;
   if (access.isError) return <div className="space-y-2 p-4"><p role="alert">Não foi possível verificar seu acesso ao Financeiro.</p><Button size="sm" variant="outline" disabled={access.isFetching} onClick={() => void access.refetch()}>Tentar novamente</Button></div>;
-  if (!access.data) return <p className="p-4" role="alert">Esta área é restrita a quem tem permissão de baixa no Financeiro.</p>;
+  if (!access.data) return <p className="p-4" role="alert">Esta área é restrita ao Financeiro.</p>;
   return <FinanceOrders userId={userId} />;
 }
 
-function FinanceOrders({ userId }: { userId: string }) {
+function FinanceOrders({ userId, readOnly = false }: { userId: string; readOnly?: boolean }) {
   const orders = useFinanceCreditOrders(userId);
   const settle = useSettleCreditOrder(userId);
   const [selected, setSelected] = useState<FinanceCreditOrder | null>(null);
   return <div className="space-y-4 px-4 py-7">
     <h1 className="text-2xl font-bold">Conciliação de Créditos</h1>
-    <p className="text-sm text-muted-foreground">Confira o recebimento integral pelo canal de pagamento antes de dar a baixa. Conversas no WhatsApp não comprovam recebimento.</p>
+    <p className="text-sm text-muted-foreground">{readOnly ? "Consulte os pedidos pendentes de conciliação." : "Confira o recebimento integral pelo canal de pagamento antes de dar a baixa. Conversas no WhatsApp não comprovam recebimento."}</p>
     {orders.isPending && <p role="status">Carregando pedidos…</p>}
     {orders.isError && <div className="flex flex-wrap items-center gap-3"><p role="alert">Não foi possível consultar os pedidos de conciliação.</p><Button variant="outline" size="sm" disabled={orders.isFetching} onClick={() => void orders.refetch()}>Tentar novamente</Button></div>}
     {!orders.isError && orders.data && <section className="rounded-xl border bg-card p-4">
       <h2 className="font-semibold">Pedidos pendentes</h2>
       {!orders.data.length && <p className="mt-2 text-sm text-muted-foreground">Nenhum pedido pendente.</p>}
-      <ul className="divide-y">{orders.data.map(order => <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><div><strong>{order.package_name} · {creditMoney(order.amount_cents)}</strong><p className="break-all text-xs text-muted-foreground">{creditDate(order.created_at)} · Pedido {order.id}</p><p className="break-all text-xs text-muted-foreground">Conta do comprador: {order.user_id}</p></div><Button variant="outline" size="sm" disabled={settle.isPending} onClick={() => { settle.reset(); setSelected(order); }}>Revisar baixa</Button></li>)}</ul>
+      <ul className="divide-y">{orders.data.map(order => <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><div><strong>{order.package_name} · {creditMoney(order.amount_cents)}</strong><p className="break-all text-xs text-muted-foreground">{creditDate(order.created_at)} · Pedido {order.id}</p><p className="break-all text-xs text-muted-foreground">Conta do comprador: {order.user_id}</p></div>{!readOnly && <Button variant="outline" size="sm" disabled={settle.isPending} onClick={() => { settle.reset(); setSelected(order); }}>Revisar baixa</Button>}</li>)}</ul>
     </section>}
-    {selected && !orders.isError && <section className="space-y-3 rounded-xl border bg-card p-4"><h2 className="font-semibold">Confirmar recebimento manual</h2><p className="text-sm">Confirme que recebeu {creditMoney(selected.amount_cents)} por {selected.package_name}.</p><p className="break-all text-xs text-muted-foreground">Pedido {selected.id}</p><div className="flex flex-wrap gap-2"><Button disabled={settle.isPending} onClick={() => settle.mutate(selected.id, { onSuccess: () => setSelected(null) })}>{settle.isPending ? "Conciliando…" : "Confirmar baixa"}</Button><Button variant="ghost" disabled={settle.isPending} onClick={() => setSelected(null)}>Cancelar</Button></div></section>}
+    {!readOnly && selected && !orders.isError && <section className="space-y-3 rounded-xl border bg-card p-4"><h2 className="font-semibold">Confirmar recebimento manual</h2><p className="text-sm">Confirme que recebeu {creditMoney(selected.amount_cents)} por {selected.package_name}.</p><p className="break-all text-xs text-muted-foreground">Pedido {selected.id}</p><div className="flex flex-wrap gap-2"><Button disabled={settle.isPending} onClick={() => settle.mutate(selected.id, { onSuccess: () => setSelected(null) })}>{settle.isPending ? "Conciliando…" : "Confirmar baixa"}</Button><Button variant="ghost" disabled={settle.isPending} onClick={() => setSelected(null)}>Cancelar</Button></div></section>}
     {settle.isSuccess && <p role="status">{settle.data?.already_settled ? "Este pedido já havia sido conciliado. Nenhum saldo foi duplicado." : "Baixa registrada. Os Créditos e o Bônus foram liberados."}</p>}
     {settle.isError && <p role="alert" className="text-destructive">Não foi possível registrar a baixa. Confira a situação do pedido antes de tentar novamente.</p>}
   </div>;

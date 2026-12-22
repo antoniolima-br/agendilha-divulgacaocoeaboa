@@ -14,13 +14,16 @@ import { MarketingResults } from "@/components/marketing/MarketingResults";
 import { VipAudience } from "@/components/marketing/VipAudience";
 import { channelLabels, marketingRpc, statusLabels, type Workspace } from "@/data/marketingDispatch";
 import { ROUTES } from "@/routes/config";
+import { useAppPermissions } from "@/hooks/useAppPermissions";
 
 export default function MarketingDispatch() {
   const { user } = useAuth();
-  return user ? <WorkspacePanel key={user.id} accountId={user.id} /> : null;
+  const { isSenior, loading } = useAppPermissions();
+  if (loading) return <LoadingState message="Verificando permissões…" />;
+  return user ? <WorkspacePanel key={`${user.id}:${isSenior}`} accountId={user.id} readOnly={isSenior} /> : null;
 }
 
-function WorkspacePanel({ accountId }: { accountId: string }) {
+function WorkspacePanel({ accountId, readOnly }: { accountId: string; readOnly: boolean }) {
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get("aba");
@@ -54,17 +57,17 @@ function WorkspacePanel({ accountId }: { accountId: string }) {
     </div>
     <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
       <TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="vip">Base VIP</TabsTrigger><TabsTrigger value="dispatch">Disparos e envios</TabsTrigger><TabsTrigger value="results">Resultados</TabsTrigger></TabsList>
-      <TabsContent value="vip"><VipAudience segments={segments} accountId={accountId} /></TabsContent>
-      <TabsContent value="results"><MarketingResults key={accountId} accountId={accountId} initialView="results" /></TabsContent>
+      <TabsContent value="vip"><VipAudience segments={segments} accountId={accountId} readOnly={readOnly} /></TabsContent>
+      <TabsContent value="results"><MarketingResults key={accountId} accountId={accountId} initialView="results" readOnly={readOnly} /></TabsContent>
       <TabsContent value="dispatch" className="space-y-4">
         <p className="rounded-xl border bg-muted/30 p-3 text-sm text-muted-foreground">O horário agendado libera a fila para envio manual, um contato por vez. No WhatsApp, só entram na fila contatos que autorizaram esse canal. O envio automático depende de uma integração com os provedores de e-mail e WhatsApp.</p>
         <div className="flex flex-wrap gap-2">
-          {segments.length > 0 ? <Button disabled={editor !== null} onClick={() => { setEditor("new"); setSelectedId(""); }}>Novo disparo</Button> : <Button variant="outline" onClick={() => setActiveTab("vip")}>Criar primeiro segmento</Button>}
+          {!readOnly && (segments.length > 0 ? <Button disabled={editor !== null} onClick={() => { setEditor("new"); setSelectedId(""); }}>Novo disparo</Button> : <Button variant="outline" onClick={() => setActiveTab("vip")}>Criar primeiro segmento</Button>)}
           {selected && !editor && <Button variant="outline" onClick={() => setSelectedId("")}>Voltar à lista</Button>}
         </div>
-        {editor ? <DispatchEditor key={editor === "edit" ? selectedId : "new"} campaign={editor === "edit" ? selected : undefined} segments={segments} accountId={accountId} onCancel={() => setEditor(null)} onSaved={async id => {
+        {!readOnly && editor ? <DispatchEditor key={editor === "edit" ? selectedId : "new"} campaign={editor === "edit" ? selected : undefined} segments={segments} accountId={accountId} onCancel={() => setEditor(null)} onSaved={async id => {
           await client.invalidateQueries({ queryKey: key }); setSelectedId(id); setEditor(null);
-        }} /> : selected ? <DispatchDetail key={selected.id} accountId={accountId} campaign={selected} onEdit={() => setEditor("edit")} /> : campaigns.length ? <ul className="space-y-2">
+        }} /> : selected ? <DispatchDetail key={selected.id} accountId={accountId} campaign={selected} onEdit={() => setEditor("edit")} readOnly={readOnly} /> : campaigns.length ? <ul className="space-y-2">
           {campaigns.map(campaign => <li key={campaign.id}><Card><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
             <div className="min-w-0 space-y-1"><p className="break-words font-semibold">{campaign.name}</p><p className="text-sm text-muted-foreground">{channelLabels[campaign.channel]} · {segments.find(segment => segment.id === campaign.segment_id)?.name} · {campaign.scheduled_at ? `${dispatchDate(campaign.scheduled_at)} (Brasília)` : "Sem horário definido"}</p></div>
             <div className="flex flex-wrap items-center gap-2"><Badge variant="secondary">{statusLabels[campaign.status]}</Badge><Button variant="outline" size="sm" onClick={() => setSelectedId(campaign.id)}>Abrir campanha</Button></div>
