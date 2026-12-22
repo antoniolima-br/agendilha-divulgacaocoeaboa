@@ -21,7 +21,11 @@ const blockLabels = {
 const actionLabels = { invite: "Criar usuário", assign_role: "Alterar papel", deactivate: "Desativar conta", archive: "Arquivar conta" };
 type Action = keyof typeof actionLabels;
 
-export function SeniorUserActions({ account, onChanged }: { account?: UserWithRole; onChanged: () => Promise<void> }) {
+export function SeniorUserActions({ account, onChanged, roleOnly = false }: {
+  account?: UserWithRole;
+  onChanged: () => Promise<void>;
+  roleOnly?: boolean;
+}) {
   const [action, setAction] = useState<Action | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -30,6 +34,8 @@ export function SeniorUserActions({ account, onChanged }: { account?: UserWithRo
   const state = account?.access_state;
   const block = account?.management_block;
   const currentRole = account?.system_roles?.includes("senior") ? "senior" : "user";
+
+  if (roleOnly && !account?.can_assign_role) return null;
 
   function open(next: Action) {
     setRole(currentRole);
@@ -59,18 +65,20 @@ export function SeniorUserActions({ account, onChanged }: { account?: UserWithRo
   return <>
     {!account ? <Button size="sm" onClick={() => open("invite")}>Criar usuário</Button> : (
       <div className="space-y-2 text-sm">
-        <p className="text-muted-foreground">
-          {account.is_master ? "Master" : (account.system_roles?.length ? account.system_roles.map((item) => roleLabels[item] ?? item).join(", ") : "Usuário")}
-          {state && <> · {state === "active" ? "Acesso liberado" : state === "inactive" ? "Desativada" : "Arquivada"}</>}
-        </p>
+        {!roleOnly && (
+          <p className="text-muted-foreground">
+            {account.is_master ? "Master" : (account.system_roles?.length ? account.system_roles.map((item) => roleLabels[item] ?? item).join(", ") : "Usuário")}
+            {state && <> · {state === "active" ? "Acesso liberado" : state === "inactive" ? "Desativada" : "Arquivada"}</>}
+          </p>
+        )}
         {block ? <p className="text-muted-foreground">{blockLabels[block]}</p> : state && (
           <div className="flex flex-wrap gap-2">
-            {account.can_assign_role && <Button size="sm" variant="outline" onClick={() => open("assign_role")}>Alterar papel</Button>}
-            {state === "active" && <Button size="sm" variant="outline" onClick={() => open("deactivate")}>Desativar</Button>}
-            {state !== "archived" && <Button size="sm" variant="outline" onClick={() => open("archive")}>Arquivar</Button>}
+            {account.can_assign_role && <Button size="sm" variant="outline" onClick={() => open("assign_role")}>{roleOnly ? "Gerenciar papel sênior" : "Alterar papel"}</Button>}
+            {!roleOnly && state === "active" && <Button size="sm" variant="outline" onClick={() => open("deactivate")}>Desativar</Button>}
+            {!roleOnly && state !== "archived" && <Button size="sm" variant="outline" onClick={() => open("archive")}>Arquivar</Button>}
           </div>
         )}
-        {!block && state === "active" && !account.can_assign_role && (
+        {!roleOnly && !block && state === "active" && !account.can_assign_role && (
           <p className="text-muted-foreground">Seu perfil permite visualizar, mas não alterar configurações do sistema.</p>
         )}
       </div>

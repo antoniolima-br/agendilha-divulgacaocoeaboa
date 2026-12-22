@@ -19,6 +19,7 @@ import {
 } from "@/lib/whatsapp";
 import { toast } from "sonner";
 import { UserDetailsDialog } from "./UserDetailsDialog";
+import { SeniorUserActions } from "./SeniorUserActions";
 import type { UserWithRole } from "./types";
 
 function formatPhone(phone: string | null): string {
@@ -54,6 +55,7 @@ interface UserCardProps {
   onAskToggleMaster: (u: UserWithRole) => void;
   onAskDelete: (u: UserWithRole) => void;
   onAskReset: (u: UserWithRole) => void;
+  onSeniorRoleChanged?: () => Promise<void>;
 }
 
 export function UserCard(props: UserCardProps) {
@@ -82,6 +84,7 @@ export function UserCard(props: UserCardProps) {
     onAskToggleMaster,
     onAskDelete,
     onAskReset,
+    onSeniorRoleChanged,
   } = props;
 
   const [expanded, setExpanded] = useState(false);
@@ -121,7 +124,9 @@ export function UserCard(props: UserCardProps) {
               <h3 className="text-base sm:text-lg font-bold text-foreground truncate">
                 {u.responsible_name || <span className="text-muted-foreground italic text-sm">Nome não definido</span>}
               </h3>
-              {u.status && <StatusBadge role={u.status} />}
+              {u.system_roles?.includes("senior") && u.status !== "master" ? (
+                <Badge variant="secondary">Administrador Sênior</Badge>
+              ) : u.status && <StatusBadge role={u.status} />}
               {u.system_roles?.includes("comercial") && <Badge variant="secondary">Comercial</Badge>}
               {u.system_roles?.includes("curadoria") && <Badge variant="secondary">Curadoria</Badge>}
               {u.access_state === "inactive" && <Badge variant="outline">Conta desativada</Badge>}
@@ -308,6 +313,7 @@ export function UserCard(props: UserCardProps) {
                 <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">
                   Papéis administrativos
                 </p>
+                {onSeniorRoleChanged && <SeniorUserActions account={u} onChanged={onSeniorRoleChanged} roleOnly />}
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"

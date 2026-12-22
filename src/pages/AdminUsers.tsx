@@ -38,7 +38,7 @@ function formatPhone(phone: string | null): string {
 
 /** Agrupa cada conta de acordo com o perfil atribuído. */
 export function userGroup(u: Pick<UserWithRole, "status" | "user_type" | "system_roles">): string {
-  if (u.status === "admin" || u.status === "master") return "admin";
+  if (u.status === "admin" || u.status === "master" || u.system_roles?.includes("senior")) return "admin";
   if (u.system_roles?.includes("comercial")) return "comercial";
   if (u.system_roles?.includes("curadoria")) return "curadoria";
   if (u.status === "artist" || u.user_type === "artist") return "artist";
@@ -139,7 +139,7 @@ export default function AdminUsers() {
     publico: visibleUsers.filter((u) => userGroup(u) === "usuario").length,
     divulgadores: visibleUsers.filter((u) => userGroup(u) === "divulgador").length,
     artistas: visibleUsers.filter((u) => u.status === 'artist' || u.user_type === 'artist').length,
-    admins: visibleUsers.filter((u) => u.status === 'admin' || u.status === 'master').length,
+    admins: visibleUsers.filter((u) => userGroup(u) === "admin").length,
     semBairro: visibleUsers.filter((u) => !u.address_neighborhood).length,
   }), [visibleUsers]);
 
@@ -576,6 +576,7 @@ export default function AdminUsers() {
                 onAskToggleMaster={setShowMasterConfirm}
                 onAskDelete={setShowDeleteConfirm}
                 onAskReset={setShowResetConfirm}
+                onSeniorRoleChanged={isMaster ? fetchUsers : undefined}
               />
             ))}
           </div>
