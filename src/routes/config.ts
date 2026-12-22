@@ -15,6 +15,7 @@ export const ROUTES = {
   ESTABELECIMENTO_DETAIL: "/lugar/:id",
   ADMIN_EVENTS: "/admin/events",
   ADMIN_USERS: "/admin/users",
+  COMERCIAL_DIVULGADORES: "/comercial/divulgadores",
   ADMIN_COLLABORATORS: "/admin/collaborators",
   ADMIN_ESTABELECIMENTOS: "/admin/estabelecimentos",
   ADMIN_REPORTS: "/admin/relatorios",

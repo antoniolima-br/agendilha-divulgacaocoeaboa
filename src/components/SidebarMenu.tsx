@@ -11,14 +11,14 @@ import { cn } from "@/lib/utils";
 import { useUserBadge } from "@/hooks/useUserBadge";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSubmissions } from "@/contexts/SubmissionContext";
-import { useAppPermissions } from "@/hooks/useAppPermissions";
+import { useAppPermissions, useDivulgadorManagementAccess } from "@/hooks/useAppPermissions";
 import { useSubmissionsCount } from "@/data";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import logoCoeABoa from "@/assets/coeaboa-logo.webp";
 import { sidebarConfig, SidebarItem, Role } from "./layout/sidebarItems";
-import { routeExists } from "@/routes/config";
+import { ROUTES, routeExists } from "@/routes/config";
 import { useAdModerationAccess } from "@/data/useAds";
 import { useFinanceCreditAccess } from "@/data/useCreditAccount";
 import { useDivulgadorStatus } from "@/data/useDivulgadorStatus";
@@ -76,10 +76,26 @@ export function SidebarMenu({ onClose }: Props) {
     });
   };
 
+  const divulgadorAccess = useDivulgadorManagementAccess();
   const filteredSections = sidebarConfig.map(section => ({
     ...section,
     items: filterItemsByRoleAndRoute(section.items)
   })).filter(section => section.items.length > 0);
+
+  if (user && divulgadorAccess.data === true && !divulgadorAccess.isError && routeExists(ROUTES.COMERCIAL_DIVULGADORES)) {
+    filteredSections.unshift({
+      id: "comercial",
+      title: "Comercial",
+      roles: [currentRole],
+      items: [{
+        id: "commercial_promoters",
+        label: "Gestão de Divulgadores",
+        path: ROUTES.COMERCIAL_DIVULGADORES,
+        icon: User,
+        roles: [currentRole],
+      }],
+    });
+  }
 
   const toggleSubmenu = (id: string) => {
     setOpenSubmenus(prev => ({ ...prev, [id]: !prev[id] }));

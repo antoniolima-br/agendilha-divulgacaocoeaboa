@@ -22,7 +22,8 @@ vi.mock("@/hooks/useUserBadge", () => ({
 }));
 
 vi.mock("@/hooks/useAppPermissions", () => ({
-  useAppPermissions: vi.fn()
+  useAppPermissions: vi.fn(),
+  useDivulgadorManagementAccess: vi.fn(() => ({ data: false, isError: false })),
 }));
 
 vi.mock("@/contexts/AuthContext", () => ({
@@ -156,7 +157,26 @@ describe("SidebarMenu", () => {
     }
   });
 
+  it.each([true, false])("mostra a Gestão de Divulgadores só com autorização do banco (%s)", (allowed) => {
+    vi.mocked(routeConfig.routeExists).mockReturnValue(true);
+    vi.mocked(useAppPermissionsModule.useAppPermissions).mockReturnValue({
+      isMaster: false, isAdmin: !allowed, isPromoter: false,
+    } as ReturnType<typeof useAppPermissionsModule.useAppPermissions>);
+    vi.mocked(useAppPermissionsModule.useDivulgadorManagementAccess).mockReturnValue({
+      data: allowed, isError: false,
+    } as ReturnType<typeof useAppPermissionsModule.useDivulgadorManagementAccess>);
+
+    renderSidebar();
+
+    const link = screen.queryByRole("link", { name: "Gestão de Divulgadores" });
+    if (allowed) expect(link).toHaveAttribute("href", routeConfig.ROUTES.COMERCIAL_DIVULGADORES);
+    else expect(link).not.toBeInTheDocument();
+  });
+
   it("hides items whose routes do not exist", () => {
+    vi.mocked(useAppPermissionsModule.useDivulgadorManagementAccess).mockReturnValue({
+      data: false, isError: false,
+    } as ReturnType<typeof useAppPermissionsModule.useDivulgadorManagementAccess>);
     vi.mocked(routeConfig.routeExists).mockReturnValue(false);
 
     vi.mocked(useAppPermissionsModule.useAppPermissions).mockReturnValue({

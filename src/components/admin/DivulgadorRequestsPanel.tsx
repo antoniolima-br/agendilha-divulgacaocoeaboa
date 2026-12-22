@@ -7,15 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { formatPhoneDisplay } from "@/lib/whatsapp";
+import { useAuth } from "@/contexts/AuthContext";
 
-/** Fila de pedidos pra virar Divulgador — só admin/master vê. */
+/** Fila de pedidos para análise da equipe responsável pelos divulgadores. */
 export function DivulgadorRequestsPanel() {
+  const { user } = useAuth();
   const qc = useQueryClient();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["divulgador-requests", "pendente"],
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["divulgador-requests", "pendente", user?.id],
+    enabled: !!user,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("divulgador_requests")
@@ -29,23 +32,24 @@ export function DivulgadorRequestsPanel() {
 
   const decidir = async (id: string, status: "aprovado" | "recusado") => {
     setBusy(id);
-    const { error } = await supabase
-      .from("divulgador_requests")
-      .update({
-        status,
-        admin_notes: notes[id]?.trim() || null,
-        reviewed_at: new Date().toISOString(),
-        reviewed_by: (await supabase.auth.getUser()).data.user?.id ?? null,
-      })
-      .eq("id", id);
-    setBusy(null);
-    if (error) {
-      toast.error("Não deu pra registrar a decisão. Tenta de novo.");
-      return;
+    try {
+      const { error } = await supabase.rpc("decide_divulgador_request", {
+        p_request: id,
+        p_status: status,
+        p_notes: notes[id]?.trim() || undefined,
+      });
+      if (error) {
+        toast.error(error.message || "Não deu pra registrar a decisão. Tenta de novo.");
+        return;
+      }
+      toast.success(status === "aprovado" ? "Liberado! Já pode divulgar." : "Pedido recusado.");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["divulgador-requests"] }),
+        qc.invalidateQueries({ queryKey: ["commercial-promoters"] }),
+      ]);
+    } finally {
+      setBusy(null);
     }
-    toast.success(status === "aprovado" ? "Liberado! Já pode divulgar." : "Pedido recusado.");
-    qc.invalidateQueries({ queryKey: ["divulgador-requests"] });
-    qc.invalidateQueries({ queryKey: ["admin-users"] });
   };
 
   const items = data ?? [];
@@ -60,6 +64,8 @@ export function DivulgadorRequestsPanel() {
 
       {isLoading ? (
         <div className="py-6 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-primary" /></div>
+      ) : isError ? (
+        <p role="alert" className="text-sm text-destructive">Não foi possível carregar os pedidos.</p>
       ) : items.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nenhum pedido na fila. Tudo em dia.</p>
       ) : (

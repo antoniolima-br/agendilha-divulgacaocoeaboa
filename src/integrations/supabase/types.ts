@@ -2729,6 +2729,22 @@ export type Database = {
         }[]
       }
       can_create_events: { Args: { _user_id: string }; Returns: boolean }
+      can_manage_divulgadores: { Args: { p_user: string }; Returns: boolean }
+      decide_divulgador_request: {
+        Args: { p_request: string; p_status: string; p_notes?: string }
+        Returns: undefined
+      }
+      list_commercial_promoters: {
+        Args: { p_search?: string; p_offset?: number }
+        Returns: {
+          user_id: string; name: string | null; project: string | null; phone: string | null;
+          account_status: string | null; highlight_until: string | null;
+        }[]
+      }
+      manage_commercial_promoter: {
+        Args: { p_user: string; p_action: string; p_name?: string; p_project?: string }
+        Returns: undefined
+      }
       cleanup_admin_pin_sessions: { Args: never; Returns: undefined }
       cleanup_expired_reset_codes: { Args: never; Returns: undefined }
       contains_bad_words: { Args: { text_to_check: string }; Returns: boolean }

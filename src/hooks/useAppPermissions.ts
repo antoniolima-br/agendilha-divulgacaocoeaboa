@@ -99,6 +99,22 @@ export function computePermissions(input: {
   return { roles: roleNames, permissions };
 }
 
+export function useDivulgadorManagementAccess() {
+  const { user } = useAuth();
+  const userId = user?.id;
+  return useQuery({
+    queryKey: ["divulgador-management-access", userId],
+    enabled: !!userId,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("can_manage_divulgadores", { p_user: userId! });
+      if (error) throw error;
+      return data === true;
+    },
+  });
+}
+
 export function useAppPermissions() {
   const { user } = useAuth();
   const userId = user?.id ?? null;

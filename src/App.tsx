@@ -63,6 +63,7 @@ const AdminDestaques = lazy(() => import("./pages/AdminDestaques"));
 const AdminSettings = lazy(() => import("./pages/AdminSettings"));
 const AdminAdPlans = lazy(() => import("./pages/AdminAdPlans"));
 const AdminAds = lazy(() => import("./pages/AdminAds"));
+const ComercialDivulgadores = lazy(() => import("./pages/ComercialDivulgadores"));
 const Anuncios = lazy(() => import("./pages/anuncios/Anuncios"));
 const AnuncioDetalhe = lazy(() => import("./pages/anuncios/AnuncioDetalhe"));
 const NovoAnuncio = lazy(() => import("./pages/anuncios/NovoAnuncio"));
@@ -262,6 +263,7 @@ export const AppRoutes = () => (
         </Route>
 
         <Route path={ROUTES.ADMIN_ANUNCIOS} element={<AppShell showSidebar maxWidth="xl"><ProtectedRoute><AdminAds /></ProtectedRoute></AppShell>} />
+        <Route path={ROUTES.COMERCIAL_DIVULGADORES} element={<ProtectedRoute><AppShell showSidebar maxWidth="xl"><ComercialDivulgadores /></AppShell></ProtectedRoute>} />
 
         {/* Promotor area — guarded by user_type=divulgador (admins/masters incluídos) */}
         <Route element={<PromotorRoute><AppShell maxWidth="lg"><Outlet /></AppShell></PromotorRoute>}>

@@ -99,7 +99,7 @@ function useRegistros() {
         detalhes: [
           p.promotor_whatsapp && { icon: Phone, label: "WhatsApp", value: p.promotor_whatsapp },
         ].filter(Boolean) as Registro["detalhes"],
-        link: ROUTES.ADMIN_USERS,
+        link: ROUTES.COMERCIAL_DIVULGADORES,
       });
 
       return {
