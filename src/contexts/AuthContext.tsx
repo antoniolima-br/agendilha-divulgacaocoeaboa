@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
-import { toAuthEmail, toLegacyAuthEmail, toE164Digits, validateWhatsappForAccount } from "@/lib/phone";
 import { handleError } from "@/lib/error-handler";
+import { loginWithPassword, LOGIN_UNAVAILABLE } from "@/lib/passwordLogin";
 
 interface AuthContextType {
   user: User | null;
@@ -108,37 +108,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (readError) {
       handleError(readError, { silent: true, context: "AuthContext:ensureProfile:read" });
     }
-    if (data) return;
+    if (readError || data) return;
     const { error } = await supabase.from("profiles").insert({ user_id: userId });
     if (error) handleError(error, { silent: true, context: "AuthContext:ensureProfile:insert" });
   }
 
   const signIn = async (identifier: string, password: string) => {
-    const value = identifier.trim();
-    if (!value.includes("@") && (!/^[+\d().\s-]+$/.test(value) || validateWhatsappForAccount(value))) {
-      return { error: new Error("Informe seu e-mail ou WhatsApp com DDD.") };
+    const result = await loginWithPassword(identifier, password);
+    if ("error" in result) return result;
+
+    try {
+      // Install the validated session once; network retries must not race session writes.
+      const { data, error } = await supabase.auth.setSession(result.session);
+      if (error || !data.user) return { error: new Error(LOGIN_UNAVAILABLE) };
+      // Repair missing legacy profiles in the background, without delaying sign-in.
+      void ensureProfile(data.user.id).catch((failure) => {
+        handleError(failure, { silent: true, context: "AuthContext:ensureProfile" });
+      });
+      return { error: null };
+    } catch {
+      return { error: new Error(LOGIN_UNAVAILABLE) };
     }
-    const email = value.includes("@") ? value.toLowerCase() : toAuthEmail(value);
-    const legacyEmail = value.includes("@") ? null : toLegacyAuthEmail(value);
-    for (const candidate of new Set([email, legacyEmail])) {
-      if (!candidate) continue;
-      const { data, error } = await supabase.auth.signInWithPassword({ email: candidate, password });
-      if (!error && data.user) {
-        await ensureProfile(data.user.id);
-        return { error: null };
-      }
-    }
-    const phone = value.includes("@") ? null : toE164Digits(value)?.slice(2);
-    if (phone) {
-      try {
-        const { callDivulgadorAuth } = await import("@/lib/divulgadorAuth");
-        await callDivulgadorAuth({ action: "login", phone, password });
-        return { error: null };
-      } catch (error) {
-        return { error: error instanceof Error ? error : new Error("Não foi possível entrar pelo WhatsApp.") };
-      }
-    }
-    return { error: new Error("E-mail ou senha não batem. Confira os dados ou use ‘Esqueci minha senha’.") };
   };
 
   const signOut = async () => {

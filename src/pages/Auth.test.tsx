@@ -33,6 +33,16 @@ describe("Entrada de divulgadores e equipe", () => {
     expect(screen.getByRole("link", { name: "Esqueci minha senha" }).getAttribute("href")).toBe("/forgot-password?tab=senha");
   });
 
+  it.each(["Celular ou senha incorretos.", "Serviço de login indisponível no momento. Tente novamente."])("mostra na tela: %s", async (message) => {
+    signIn.mockResolvedValueOnce({ error: new Error(message) });
+    openAuth();
+    fireEvent.change(screen.getByLabelText("E-mail ou WhatsApp"), { target: { value: "(21) 99855-4322" } });
+    fireEvent.change(screen.getByLabelText("Senha", { exact: true }), { target: { value: "abcdef" } });
+    fireEvent.click(screen.getByRole("button", { name: "Entrar", exact: true }));
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    expect(screen.getByRole("button", { name: "Entrar", exact: true })).toBeEnabled();
+  });
+
   it("leva links antigos de cadastro para o cadastro de divulgador", async () => {
     openAuth("/auth?mode=signup&redirect=%2Fenviar-evento");
     expect(await screen.findByRole("heading", { name: "Cadastro de divulgador" })).toBeTruthy();

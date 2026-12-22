@@ -10,6 +10,7 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { handleError } from "@/lib/error-handler";
 import { supabase } from "@/integrations/supabase/client";
 import { ROUTES } from "@/routes/config";
+import { LOGIN_UNAVAILABLE } from "@/lib/passwordLogin";
 
 export default function Auth() {
   const { user, loading, signIn } = useAuth();
@@ -19,6 +20,7 @@ export default function Auth() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
 
   if (loading) {
     return (
@@ -37,11 +39,12 @@ export default function Auth() {
     event.preventDefault();
     if (submitting) return;
     setSubmitting(true);
+    setLoginError(null);
     try {
       const { error } = await signIn(identifier, password);
-      if (error) toast.error("Não deu pra entrar", { description: error.message });
-    } catch (error) {
-      handleError(error, "Não foi possível entrar");
+      if (error) setLoginError(error.message);
+    } catch {
+      setLoginError(LOGIN_UNAVAILABLE);
     } finally {
       setSubmitting(false);
     }
@@ -66,9 +69,10 @@ export default function Auth() {
             <PasswordInput id="password" name="password" autoComplete="current-password"
               value={password} onChange={(event) => setPassword(event.target.value)} required />
           </div>
+          {loginError && <p role="alert" className="text-sm text-destructive">{loginError}</p>}
           <Button type="submit" disabled={submitting} className="w-full gradient-sunset text-primary-foreground font-display font-semibold">
             {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <LogIn className="mr-2 h-4 w-4" />}
-            Entrar
+            {submitting ? "Entrando…" : "Entrar"}
           </Button>
           <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm">
             <Link to={`${ROUTES.FORGOT_PASSWORD}?tab=senha`} className="inline-flex items-center gap-1.5 text-primary hover:underline"><Lock className="h-3.5 w-3.5" /> Esqueci minha senha</Link>

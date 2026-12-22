@@ -14,28 +14,48 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (request.method !== "POST") return reply({ error: "Método inválido." }, 405);
 
+  const startedAt = performance.now();
+  let loginStage: "rate_limit" | "lookup" | "auth" | null = null;
+  const loginUnavailable = (status?: number) => {
+    console.warn("divulgador login dependency failed", { stage: loginStage, status, elapsedMs: Math.round(performance.now() - startedAt) });
+    return reply({ code: "service_unavailable", error: "Serviço de login indisponível no momento. Tente novamente." }, 503);
+  };
+
   try {
     const payload = await request.json();
     if (!payload || !["register", "login", "request-reset", "reset-password"].includes(payload.action)) return reply({ error: "Pedido inválido." }, 400);
+    const isLogin = payload.action === "login";
+    if (isLogin) loginStage = "rate_limit";
     const url = Deno.env.get("SUPABASE_URL")!;
-    const options = { auth: { persistSession: false, autoRefreshToken: false } };
+    // Only bound the login dependencies; leave registration and password recovery unchanged.
+    const loginDeadline = isLogin ? AbortSignal.timeout(12_000) : undefined;
+    const options = {
+      auth: { persistSession: false, autoRefreshToken: false },
+      ...(loginDeadline ? { global: { fetch: ((input, init) => fetch(input, { ...init, signal: loginDeadline })) as typeof fetch } } : {}),
+    };
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, options);
     const client = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, options);
     const ip = (request.headers.get("x-real-ip") || request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown").slice(0, 80);
     if (payload.action === "request-reset" || payload.action === "reset-password") return await handleRecovery(admin, payload, ip, reply);
-    const isLogin = payload.action === "login";
     if (!await limit(admin, isLogin ? "divulgador_login_ip" : "divulgador_register_ip", ip, isLogin ? 30 : 10, "10 minutes")) {
       return reply({ error: "Muitas tentativas. Aguarde alguns minutos." }, 429);
     }
     if (isLogin) {
-      const invalid = () => reply({ error: "WhatsApp ou senha não batem. Confira e tente novamente." }, 401);
+      const invalid = () => reply({ code: "invalid_credentials", error: "Celular ou senha incorretos." }, 401);
       if (typeof payload.phone !== "string" || !/^[1-9][0-9]9[0-9]{8}$/.test(payload.phone) ||
           typeof payload.password !== "string" || !payload.password || new TextEncoder().encode(payload.password).length > 72) return invalid();
+      loginStage = "lookup";
       const { data: email, error } = await admin.rpc("lookup_divulgador_login_email", { p_identifier: payload.phone });
-      if (error) return reply({ error: "Não foi possível entrar pelo WhatsApp. Tente usar seu e-mail." }, 503);
-      // Use Auth's own password checks and rate limits for all attempts.
-      const { data } = await client.auth.signInWithPassword({ email: email || `${payload.phone}@phone.agendilha.app`, password: payload.password });
-      if (!email || !data.session) return invalid();
+      if (error) return loginUnavailable();
+      loginStage = "auth";
+      // Keep password validation and Auth's rate limits on all attempts, even for unknown phones.
+      const { data, error: authError } = await client.auth.signInWithPassword({ email: email || `${payload.phone}@phone.agendilha.app`, password: payload.password });
+      if (authError?.status === 429) return reply({ error: "Muitas tentativas. Aguarde alguns minutos." }, 429);
+      if (authError && !["invalid_credentials", "email_not_confirmed", "user_banned"].includes(authError.code ?? "")) {
+        return loginUnavailable(authError.status);
+      }
+      if (!email || authError) return invalid();
+      if (!data.session) return loginUnavailable();
       return reply({ session: { access_token: data.session.access_token, refresh_token: data.session.refresh_token } });
     }
     const text = (key: string) => typeof payload[key] === "string" ? payload[key].trim() : "";
@@ -92,6 +112,7 @@ Deno.serve(async (request) => {
     const session = data.session;
     return reply({ registered: true, session: session ? { access_token: session.access_token, refresh_token: session.refresh_token } : null });
   } catch {
+    if (loginStage) return loginUnavailable();
     return reply({ error: "Não foi possível concluir o cadastro agora." }, 400);
   }
 });
