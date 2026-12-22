@@ -3,12 +3,6 @@ import { supabase } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
 import { toAuthEmail, toLegacyAuthEmail, toE164Digits, validateWhatsappForAccount } from "@/lib/phone";
 import { handleError } from "@/lib/error-handler";
-import { logger } from "@/lib/logger";
-
-export type SignUpAdditionalData = {
-  profile?: Record<string, unknown>;
-  artist?: Record<string, unknown> & { name?: string };
-};
 
 interface AuthContextType {
   user: User | null;
@@ -17,15 +11,7 @@ interface AuthContextType {
   isAdmin: boolean;
   mustChangePassword: boolean;
   refreshMustChangePassword: () => Promise<void>;
-  signUp: (
-    phone: string,
-    password: string,
-    name?: string,
-    additionalData?: SignUpAdditionalData,
-    role?: string,
-    pin?: string,
-  ) => Promise<{ error: Error | null }>;
-  signIn: (phone: string, password: string) => Promise<{ error: Error | null }>;
+  signIn: (identifier: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -41,10 +27,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let disposed = false;
     let authEventVersion = 0;
-    let googleTimer: ReturnType<typeof setTimeout> | undefined;
+    let sessionTimer: ReturnType<typeof setTimeout> | undefined;
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       const version = ++authEventVersion;
-      clearTimeout(googleTimer);
+      clearTimeout(sessionTimer);
       const isCurrent = () => !disposed && version === authEventVersion;
 
       async function applySession() {
@@ -64,20 +50,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
 
-      // Release the auth lock before the account queries after Google setSession.
-      const authMetadata = session?.user.app_metadata;
-      if (session?.user.identities?.some((identity) => identity.provider === "google") ||
-          authMetadata?.provider === "google" ||
-          (Array.isArray(authMetadata?.providers) && authMetadata.providers.includes("google"))) {
-        googleTimer = setTimeout(() => void applySession(), 0);
-        return;
-      }
-      return applySession();
+      // Supabase may hold its auth lock while notifying listeners. Run profile
+      // queries after the listener returns so sign-in/setSession can complete.
+      sessionTimer = setTimeout(() => void applySession(), 0);
     });
 
     return () => {
       disposed = true;
-      clearTimeout(googleTimer);
+      clearTimeout(sessionTimer);
       subscription.unsubscribe();
     };
   }, []);
@@ -133,121 +113,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) handleError(error, { silent: true, context: "AuthContext:ensureProfile:insert" });
   }
 
-  const signUp = async (
-    phone: string,
-    password: string,
-    name?: string,
-    additionalData: SignUpAdditionalData = {},
-    role: string = 'publico',
-    pin?: string,
-  ) => {
-    const cleanName = name?.trim();
-
-    const phoneProblem = validateWhatsappForAccount(phone);
-    if (phoneProblem) return { error: new Error(phoneProblem) };
-
-    const fullPhone = `+${toE164Digits(phone)}`;
-    const fakeEmail = toAuthEmail(phone)!;
-
-    const { data, error } = await supabase.auth.signUp({
-      email: fakeEmail,
-      password,
-      options: {
-        data: {
-          name: cleanName ?? null,
-          full_name: cleanName ?? null,
-          phone: fullPhone,
-        },
-      },
-    });
-
-    if (error) {
-      const raw = (error.message || "").toLowerCase();
-      if (raw.includes("already registered") || raw.includes("already exists") || raw.includes("user_already")) {
-        return {
-          error: new Error(
-            "Esse WhatsApp já tem conta no AgendIlha. Entra pelo login ou usa “Esqueci minha senha”.",
-          ),
-        };
-      }
-      return { error: error as Error };
+  const signIn = async (identifier: string, password: string) => {
+    const value = identifier.trim();
+    if (!value.includes("@") && (!/^[+\d().\s-]+$/.test(value) || validateWhatsappForAccount(value))) {
+      return { error: new Error("Informe seu e-mail ou WhatsApp com DDD.") };
     }
-    if (!data.user) return { error: new Error("Não deu pra criar a conta agora. Tenta de novo em instantes.") };
-
-    await ensureProfile(data.user.id);
-
-    // PIN de recuperação: sem ele a pessoa não consegue redefinir a senha sozinha depois.
-    if (pin && /^\d{4}$/.test(pin)) {
-      const { error: pinError } = await supabase.rpc("set_user_pin", { new_pin: pin, current_password: password });
-      if (pinError) logger.warn("[Auth] não deu pra salvar o PIN no cadastro", pinError);
-    }
-
-    if (!cleanName) return { error: null };
-
-    // Prepare profile data
-    const profilePayload = {
-      responsible_name: cleanName,
-      phone: fullPhone,
-      role: role === 'divulgador' ? 'divulgador' : 'public',
-      user_type: role,
-      onboarding_completed: true,
-      ...additionalData.profile
-    };
-
-    const { error: profileError } = await supabase
-      .from("profiles")
-      .upsert({ 
-        user_id: data.user.id, 
-        ...profilePayload 
-      }, { onConflict: 'user_id' });
-
-    if (profileError) return { error: profileError as Error };
-
-    // If it's an artist, also create artist_profile
-    if ((role === 'artista' || role === 'artist') && additionalData.artist) {
-      const { error: artistError } = await supabase
-        .from("artist_profiles")
-        .upsert({
-          user_id: data.user.id,
-          name: additionalData.artist.name || cleanName,
-          ...additionalData.artist
-        }, { onConflict: 'user_id' });
-      
-      if (artistError) return { error: artistError as Error };
-    }
-
-    return { error: null };
-  };
-
-  const signIn = async (phone: string, password: string) => {
-    const email = toAuthEmail(phone);
-    if (!email) {
-      return { error: new Error("Informe o WhatsApp com DDD. Ex: (21) 98765-4321") };
-    }
-
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (!error && data.user) {
-      await ensureProfile(data.user.id);
-      return { error: null };
-    }
-
-    // Contas criadas antes da correção de normalização usam outro e-mail sintético.
-    const legacyEmail = toLegacyAuthEmail(phone);
-    if (legacyEmail && legacyEmail !== email) {
-      const legacy = await supabase.auth.signInWithPassword({ email: legacyEmail, password });
-      if (!legacy.error && legacy.data.user) {
-        await ensureProfile(legacy.data.user.id);
+    const email = value.includes("@") ? value.toLowerCase() : toAuthEmail(value);
+    const legacyEmail = value.includes("@") ? null : toLegacyAuthEmail(value);
+    for (const candidate of new Set([email, legacyEmail])) {
+      if (!candidate) continue;
+      const { data, error } = await supabase.auth.signInWithPassword({ email: candidate, password });
+      if (!error && data.user) {
+        await ensureProfile(data.user.id);
         return { error: null };
       }
     }
-
-    const raw = (error?.message || "").toLowerCase();
-    if (raw.includes("invalid login")) {
-      return {
-        error: new Error("WhatsApp ou senha não batem. Se esqueceu a senha, usa “Esqueci minha senha”."),
-      };
+    const phone = value.includes("@") ? null : toE164Digits(value)?.slice(2);
+    if (phone) {
+      try {
+        const { callDivulgadorAuth } = await import("@/lib/divulgadorAuth");
+        await callDivulgadorAuth({ action: "login", phone, password });
+        return { error: null };
+      } catch (error) {
+        return { error: error instanceof Error ? error : new Error("Não foi possível entrar pelo WhatsApp.") };
+      }
     }
-    return { error: (error as Error) ?? new Error("Não deu pra entrar agora. Tenta de novo.") };
+    return { error: new Error("E-mail ou senha não batem. Confira os dados ou use ‘Esqueci minha senha’.") };
   };
 
   const signOut = async () => {
@@ -256,7 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, isAdmin, mustChangePassword, refreshMustChangePassword, signUp, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, isAdmin, mustChangePassword, refreshMustChangePassword, signIn, signOut }}>
       {children}
     </AuthContext.Provider>
   );

@@ -15,7 +15,6 @@ import { PersonalizationDialog } from "@/components/PersonalizationDialog";
 import { ShareDialog } from "@/components/ShareDialog";
 import { SectionErrorBoundary } from "@/components/errors/SectionErrorBoundary";
 import { AgendaHero } from "@/components/agenda/AgendaHero";
-import { AgendaLoginBanner } from "@/components/agenda/AgendaLoginBanner";
 import { AgendaFilters } from "@/components/agenda/AgendaFilters";
 import { AgendaArtistsTab } from "@/components/agenda/AgendaArtistsTab";
 import { AgendaListSkeleton } from "@/components/agenda/AgendaListSkeleton";
@@ -125,12 +124,6 @@ function AgendaCulturalInner() {
             exportEditorialAgendaPdf(filters.upcomingEvents, "Agenda Cultural da Ilha");
             toast.success("PDF da agenda gerado!");
           }}
-        />
-
-        <AgendaLoginBanner
-          isLoggedIn={!!user}
-          hasProfile={!!profile}
-          onSignUp={() => navigate("/auth")}
         />
 
         {/* Abas */}

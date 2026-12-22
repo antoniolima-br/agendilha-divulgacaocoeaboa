@@ -50,8 +50,6 @@ const EstabelecimentoDetail = lazy(() => import("./pages/EstabelecimentoDetail")
 const Settings = lazy(() => import("./pages/Settings"));
 const MustChangePassword = lazy(() => import("./pages/MustChangePassword"));
 const ProfileSettings = lazy(() => import("./pages/ProfileSettings"));
-const CadastroEscolha = lazy(() => import("./pages/cadastro/CadastroEscolha"));
-const CadastroPublico = lazy(() => import("./pages/cadastro/CadastroPublico"));
 const CadastroArtista = lazy(() => import("./pages/cadastro/CadastroArtista"));
 const CadastroBanda = lazy(() => import("./pages/cadastro/CadastroBanda"));
 const CadastroSucesso = lazy(() => import("./pages/cadastro/CadastroSucesso"));
@@ -207,8 +205,8 @@ export const AppRoutes = () => (
         <Route path={ROUTES.MARKETING_DISPATCH} element={<AppShell showSidebar={true} maxWidth="xl"><ProtectedRoute><MarketingDispatch /></ProtectedRoute></AppShell>} />
 
         {/* Cadastro por perfil (sem AppShell, fullscreen mobile-first) */}
-        <Route path={ROUTES.CADASTRO} element={<CadastroEscolha />} />
-        <Route path={ROUTES.CADASTRO_PUBLICO} element={<CadastroPublico />} />
+        <Route path={ROUTES.CADASTRO} element={<CadastroPromotor />} />
+        <Route path={ROUTES.CADASTRO_PUBLICO} element={<Navigate to={ROUTES.LANDING} replace />} />
         <Route path={ROUTES.CADASTRO_DIVULGADOR} element={<CadastroPromotor />} />
         <Route path={ROUTES.CADASTRO_ARTISTA} element={<CadastroArtista />} />
         <Route path={ROUTES.CADASTRO_BANDA} element={<ProtectedRoute><CadastroBanda /></ProtectedRoute>} />

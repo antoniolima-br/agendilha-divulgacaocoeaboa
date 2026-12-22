@@ -299,8 +299,8 @@ export const sidebarConfig: SidebarSection[] = [
       },
       { 
         id: "register", 
-        label: "Criar conta", 
-        path: `${ROUTES.AUTH}?mode=signup`, 
+        label: "Cadastre-se como divulgador", 
+        path: ROUTES.CADASTRO_DIVULGADOR, 
         icon: UserPlus, 
         roles: ["public_guest"] 
       }

@@ -10,19 +10,22 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import { handleError } from "@/lib/error-handler";
 import { onlyPinDigits, validatePin } from "@/lib/pin";
-import { maskBrPhone, toAuthEmail, toLegacyAuthEmail, validateWhatsappForAccount } from "@/lib/phone";
+import { maskBrPhone, validateWhatsappForAccount } from "@/lib/phone";
 import { cn } from "@/lib/utils";
+import WhatsAppPasswordRecovery from "@/components/auth/WhatsAppPasswordRecovery";
+import { useAuth } from "@/contexts/AuthContext";
 
 const phoneDigits = (value: string) => value.replace(/\D/g, "");
 const primaryBtn = "w-full gradient-sunset text-primary-foreground font-display font-semibold";
 
 /**
  * Recuperação de acesso self-service, sem administrador no meio:
- * - Esqueci minha senha: confirma o PIN de 4 dígitos e define a nova senha.
+ * - Esqueci minha senha: usa o código do WhatsApp ou um PIN já cadastrado.
  * - Esqueci meu PIN: confirma a senha da conta e define o novo PIN.
  */
 export default function ForgotPassword() {
   const navigate = useNavigate();
+  const { signIn } = useAuth();
   const [searchParams] = useSearchParams();
   const initialTab = searchParams.get("tab") === "pin" ? "pin" : "senha";
 
@@ -99,14 +102,7 @@ export default function ForgotPassword() {
 
     setBusy(true);
     try {
-      const email = toAuthEmail(phone)!;
-      let { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-
-      // Contas antigas usam outro e-mail sintético — tenta o formato legado.
-      const legacy = toLegacyAuthEmail(phone);
-      if (signInError && legacy && legacy !== email) {
-        signInError = (await supabase.auth.signInWithPassword({ email: legacy, password })).error;
-      }
+      const { error: signInError } = await signIn(phone, password);
 
       if (signInError) {
         toast.error("Número ou senha incorretos.", { description: "Confira os dados e tente de novo." });
@@ -132,35 +128,27 @@ export default function ForgotPassword() {
     <div className="flex items-center justify-center min-h-screen bg-background px-4 py-8">
       <div className="w-full max-w-sm rounded-2xl bg-card shadow-elevated p-6 sm:p-8 space-y-6">
         <div className="text-center space-y-1">
-          <h1 className="font-display text-2xl font-black text-primary tracking-tight">AgendIlha</h1>
-          <h2 className="text-sm font-bold text-foreground">Recuperar acesso</h2>
-          <p className="text-[10px] uppercase tracking-widest text-muted-foreground">
-            Resolve na hora, sem esperar ninguém
-          </p>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="recover-phone">WhatsApp da conta</Label>
-          <Input
-            id="recover-phone"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            value={phone}
-            onChange={(e) => setPhone(maskBrPhone(e.target.value))}
-            placeholder="(21) 98765-4321"
-            className="h-11 bg-muted/30"
-          />
+          <p className="font-display text-2xl font-black text-primary tracking-tight">Coé a Boa?</p>
+          <h1 className="text-sm font-bold text-foreground">Recuperar acesso</h1>
+          <p className="text-sm text-muted-foreground">Use o WhatsApp do cadastro ou um PIN de recuperação já criado.</p>
         </div>
 
         <Tabs defaultValue={initialTab}>
-          <TabsList className="grid grid-cols-2 w-full">
+          <TabsList className="grid grid-cols-2 w-full" aria-label="Tipo de recuperação">
             <TabsTrigger value="senha" className="text-xs font-bold">Esqueci a senha</TabsTrigger>
             <TabsTrigger value="pin" className="text-xs font-bold">Esqueci o PIN</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="senha" className="pt-4">
-            <form onSubmit={handleResetPassword} className="space-y-4">
+          <TabsContent value="senha" className="space-y-4 pt-4">
+            <h3 className="text-sm font-semibold">Recuperar pelo WhatsApp</h3>
+            <WhatsAppPasswordRecovery />
+            <form onSubmit={handleResetPassword} className="space-y-4 border-t pt-4">
+              <h3 className="text-sm font-semibold">Já cadastrou um PIN de recuperação?</h3>
+              <div className="space-y-2">
+                <Label htmlFor="recover-with-pin-phone">WhatsApp da conta</Label>
+                <Input id="recover-with-pin-phone" type="tel" autoComplete="tel" value={phone}
+                  onChange={(e) => setPhone(maskBrPhone(e.target.value))} placeholder="(21) 98765-4321" required />
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="recover-pin">PIN de 4 números</Label>
                 <Input
@@ -208,6 +196,11 @@ export default function ForgotPassword() {
 
           <TabsContent value="pin" className="pt-4">
             <form onSubmit={handleResetPin} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="recover-pin-phone">WhatsApp da conta</Label>
+                <Input id="recover-pin-phone" type="tel" autoComplete="tel" value={phone}
+                  onChange={(e) => setPhone(maskBrPhone(e.target.value))} placeholder="(21) 98765-4321" required />
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="recover-password">Senha da conta</Label>
                 <PasswordInput

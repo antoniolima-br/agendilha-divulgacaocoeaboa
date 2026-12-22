@@ -1,5 +1,10 @@
 project_id = "xwuyzqahfoyhdbmtspwf"
 
+[auth]
+enable_signup = false
+minimum_password_length = 6
+password_requirements = ""
+
 [functions.pin-reset-password]
 verify_jwt = false
 
@@ -24,4 +29,8 @@ verify_jwt = false
 
 # Validates the caller with Auth before using the service role.
 [functions.manage-senior-users]
+verify_jwt = false
+
+# Public registration and password login before a session exists.
+[functions.divulgador-auth]
 verify_jwt = false

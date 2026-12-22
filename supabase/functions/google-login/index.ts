@@ -210,29 +210,14 @@ Deno.serve(async (req) => {
     for (const key of keys) activeConfirmations.add(key);
     const result = await assess(proof, phone);
     if (result.status !== "ok") return reply(result.status);
-    if (!result.owner && !proof.authoritative) {
-      // A Google account using a third-party address doesn't prove ongoing control of that mailbox.
-      return reply("unsupported_email");
-    }
-    if ((!result.owner || result.needsPhone) && !confirming) {
+    // Existing Google accounts remain supported here; public account creation
+    // goes exclusively through the divulgador registration form.
+    const owner = result.owner;
+    if (!owner) return reply("not_configured");
+    if (result.needsPhone && !confirming) {
       return reply("confirm", { ticket: await makeTicket(proof, origin), email: proof.email });
     }
-    let owner = result.owner;
-    let createdHere = false;
-    if (!owner) {
-      if (!phone) return reply("invalid_phone");
-      const { data, error } = await admin.auth.admin.createUser({
-        email: proof.email,
-        email_confirm: true,
-        app_metadata: { coeaboa_google_sub: proof.sub, coeaboa_google_phone: phone },
-      });
-      if (error || !data.user) {
-        return reply(error?.code === "email_exists" || error?.code === "user_already_exists" ? "conflict" : "retry");
-      }
-      owner = data.user;
-      createdHere = true;
-    }
-    if (createdHere || result.needsPhone) {
+    if (result.needsPhone) {
       const registeredPhone = localPhone(owner.app_metadata.coeaboa_google_phone);
       if (!registeredPhone) return reply("retry");
       const { error } = await admin.from("profiles").upsert(
