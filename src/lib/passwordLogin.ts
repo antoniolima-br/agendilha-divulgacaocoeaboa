@@ -41,9 +41,13 @@ async function requestSession(path: string, body: Record<string, string>, signal
   if (signal.aborted) throw new LoginFailure("temporary");
   if (!response.ok) {
     const code = data?.error_code ?? data?.code;
-    // The deployed edge version without structured codes returns this exact 401.
-    if (isEdge ? response.status === 401 && (code === "invalid_credentials" || data?.error === "WhatsApp ou senha não batem. Confira e tente novamente.")
-      : ["invalid_credentials", "email_not_confirmed", "user_banned"].includes(code)) {
+    if (isEdge) {
+      // Only an explicit rejection from the login handler is a credential error.
+      // An old handler or the gateway can also return a 401 without this code.
+      if (response.status === 401 && code === "invalid_credentials") throw new LoginFailure("invalid");
+      if (code === "service_unavailable") throw new LoginFailure("temporary");
+    } else if ([400, 401, 403].includes(response.status) &&
+        ["invalid_credentials", "email_not_confirmed", "user_banned"].includes(code)) {
       throw new LoginFailure("invalid");
     }
     throw new LoginFailure("unavailable");
@@ -85,9 +89,16 @@ export async function loginWithPassword(identifier: string, password: string): P
 
   for (let tries = 0; tries < 2; tries++) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), LOGIN_TIMEOUT_MS);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new LoginFailure("temporary"));
+      }, LOGIN_TIMEOUT_MS);
+    });
     try {
-      return { session: await attempt(controller.signal) };
+      // One deadline covers the entire attempt, including the response body and fallbacks.
+      return { session: await Promise.race([attempt(controller.signal), deadline]) };
     } catch (error) {
       if (error instanceof LoginFailure) {
         if (error.kind === "invalid") return { error: new Error(invalid) };
