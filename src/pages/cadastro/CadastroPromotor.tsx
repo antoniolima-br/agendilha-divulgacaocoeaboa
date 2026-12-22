@@ -82,7 +82,10 @@ export default function CadastroPromotor() {
       <header className="space-y-3 text-center">
         <div className="mx-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground"><Megaphone className="h-7 w-7" /></div>
         <h1 className="font-display text-3xl font-black">Cadastre-se como divulgador</h1>
-        <p className="text-muted-foreground">Crie sua conta para divulgar eventos ou comércios no Coé a Boa?</p>
+        <p className="text-muted-foreground"><strong className="text-foreground">A conta é só para quem quer divulgar.</strong> Cadastre-se para divulgar seus eventos, seu negócio ou seu projeto no Coé a Boa?</p>
+        <p className="text-sm text-muted-foreground">
+          Só quer acompanhar a programação? <a href={`${ROUTES.LANDING}#canal-vip`} className="font-semibold text-primary underline">Entre no Canal VIP</a> só com seu WhatsApp, sem criar conta.
+        </p>
       </header>
       <Card className="p-5 sm:p-6">
         <form onSubmit={submit} className="space-y-4">

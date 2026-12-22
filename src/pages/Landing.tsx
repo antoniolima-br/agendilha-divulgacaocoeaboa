@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useInView } from "react-intersection-observer";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProfile } from "@/hooks/useProfile";
 const PersonalizationDialog = lazy(() =>
@@ -90,6 +90,10 @@ export default function Landing() {
   const { user } = useAuth();
   const { profile, loaded: profileLoaded } = useProfile();
   const navigate = useNavigate();
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === "#canal-vip") document.getElementById("canal-vip")?.scrollIntoView({ block: "start" });
+  }, [hash]);
    const { ref: loadMoreRef, inView: loadMoreInView } = useInView();
  
    const { 
@@ -161,9 +165,7 @@ export default function Landing() {
     }
   });
   const [subscriberPhone, setSubscriberPhone] = useState("");
-  const [subscriberName, setSubscriberName] = useState("");
-  const [subscriberNeighborhood, setSubscriberNeighborhood] = useState("");
-  const [whatsappConsent, setWhatsappConsent] = useState(true);
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [isSubscribing, setIsSubmitting] = useState(false);
   const [personalizationOpen, setPersonalizationOpen] = useState(false);
   const [shareData, setShareData] = useState<{ title: string; text: string; url: string; eventId?: string } | null>(null);
@@ -185,45 +187,35 @@ export default function Landing() {
   const handleNewsletterSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const parsed = newsletterSubscribeSchema.safeParse({
-      phone: subscriberPhone,
-      name: subscriberName,
-      neighborhood: subscriberNeighborhood,
-      whatsappConsent,
-    });
+    const parsed = newsletterSubscribeSchema.safeParse({ phone: subscriberPhone, whatsappConsent });
 
     if (!parsed.success) {
       toast.error(parsed.error.issues[0]?.message ?? "Dados inválidos");
       return;
     }
 
-    const { phone, name, neighborhood } = parsed.data;
+    const { phone } = parsed.data;
     setIsSubmitting(true);
     try {
       const { error } = await supabase
         .from("newsletter_subscribers")
-        .insert({
-          email: `${phone}@whatsapp.agendilha.app`,
-          name: name || null,
-          neighborhood: neighborhood || null,
-        });
+        .insert({ email: `${phone}@whatsapp.agendilha.app`, phone, whatsapp_consent: true });
 
       if (error) {
         if (error.code === "23505") {
-          toast.info("Este número já está cadastrado!");
+          toast.info("Este número já está inscrito no Canal VIP.");
         } else {
           throw error;
         }
       } else {
-        toast.success("Cadastro realizado!", {
+        toast.success("Inscrição feita no Canal VIP!", {
           description: "Você receberá as novidades da Ilha no seu WhatsApp."
         });
         setSubscriberPhone("");
-        setSubscriberName("");
-        setSubscriberNeighborhood("");
+        setWhatsappConsent(false);
       }
      } catch (err) {
-       handleError(err, "Erro ao realizar cadastro.");
+       handleError(err, "Não foi possível entrar no Canal VIP.");
      } finally {
       setIsSubmitting(false);
     }
@@ -284,7 +276,7 @@ export default function Landing() {
                 </Button>
                 <Button
                   variant="ghost"
-                  onClick={() => navigate(user ? "/divulgador/status" : "/auth?redirect=/divulgador/status")}
+                  onClick={() => navigate(user ? "/divulgador/status" : "/divulgar")}
                   className="w-full sm:w-auto sm:px-10 h-12 sm:h-13 rounded-full font-medium text-base text-foreground border border-accent hover:bg-muted transition-all"
                 >
                   Área do Divulgador
@@ -455,15 +447,15 @@ export default function Landing() {
            ) : (
             <div className="bg-muted/30 rounded-3xl p-10 text-center border-2 border-dashed border-primary/10">
               <Sparkles className="h-10 w-10 text-primary/20 mx-auto mb-4" />
-              <h3 className="text-lg font-bold text-foreground/80 mb-2">Ainda não temos sugestões personalizadas</h3>
+              <h3 className="text-lg font-bold text-foreground/80 mb-2">{user ? "Ainda não temos sugestões personalizadas" : "Receba os próximos rolês no WhatsApp"}</h3>
               <p className="text-muted-foreground text-sm max-w-sm mx-auto mb-6">
-                {!user 
-                  ? "Crie uma conta e selecione seus estilos favoritos para que nossa IA recomende os melhores eventos para você."
-                  : "Complete seu perfil com seus estilos musicais favoritos para receber recomendações exclusivas."}
+                {user
+                  ? "Complete seu perfil com seus estilos musicais favoritos para receber recomendações exclusivas."
+                  : "Entre no Canal VIP com seu WhatsApp, sem precisar criar conta."}
               </p>
               {!user ? (
-                <Button onClick={() => navigate("/auth")} variant="outline" className="rounded-full font-bold">
-                  Criar minha conta
+                <Button asChild variant="outline" className="rounded-full font-bold">
+                  <a href="#canal-vip">Ir para o Canal VIP</a>
                 </Button>
               ) : (
                 <Button onClick={() => setPersonalizationOpen(true)} variant="outline" className="rounded-full font-bold">
@@ -476,38 +468,29 @@ export default function Landing() {
 
          {/* "Recomendado para você" removido: já coberto por "No seu radar" para evitar duplicação */}
 
-        {/* Newsletter / Public Registration */}
-        <section className="mb-12">
+        {/* Canal VIP */}
+        <section id="canal-vip" className="mb-12 scroll-mt-24" aria-labelledby="canal-vip-title">
           <div className="bg-secondary/10 rounded-[2.5rem] p-8 sm:p-12 overflow-hidden relative">
             <div className="absolute -right-20 -top-20 h-64 w-64 bg-secondary/20 rounded-full blur-3xl" />
             <div className="relative z-10 max-w-2xl">
-              <h2 className="text-3xl font-black font-display mb-4">Receba o rolê da Ilha no WhatsApp 🎸</h2>
+              <h2 id="canal-vip-title" className="text-3xl font-black font-display mb-4">Canal VIP no WhatsApp 🎸</h2>
               <p className="text-muted-foreground mb-8 text-lg">
-                Toda semana, uma curadoria com o que está rolando do Galeão à Ribeira — direto no seu Zap.
+                Receba os rolês da Ilha no seu WhatsApp. É só informar seu número com DDD, sem criar conta.
               </p>
               <form onSubmit={handleNewsletterSubscribe} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Input 
-                      placeholder="Seu nome" 
-                      value={subscriberName}
-                      onChange={(e) => setSubscriberName(e.target.value)}
-                      className="h-14 px-6 rounded-2xl border-none bg-white/50 backdrop-blur-sm focus:ring-secondary/20"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Input 
-                      type="tel" 
-                      placeholder="WhatsApp (DDD + Número)" 
-                      value={subscriberPhone}
-                      onChange={(e) => {
-                        const val = e.target.value.replace(/\D/g, "");
-                        if (val.length <= 11) setSubscriberPhone(val);
-                      }}
-                      required
-                      className="h-14 px-6 rounded-2xl border-none bg-white/50 backdrop-blur-sm focus:ring-secondary/20"
-                    />
-                  </div>
+                <div className="space-y-1">
+                  <label htmlFor="canal-vip-phone" className="text-sm font-medium">WhatsApp com DDD</label>
+                  <Input
+                    id="canal-vip-phone"
+                    type="tel"
+                    autoComplete="tel-national"
+                    placeholder="(21) 98765-4321"
+                    value={subscriberPhone}
+                    onChange={(e) => setSubscriberPhone(e.target.value)}
+                    required
+                    maxLength={24}
+                    className="h-14 px-6 rounded-2xl border-none bg-white/50 backdrop-blur-sm focus:ring-secondary/20"
+                  />
                 </div>
                 <div className="grid grid-cols-1 gap-3">
                   <div className="flex flex-col justify-end px-1 sm:px-4">
@@ -536,7 +519,7 @@ export default function Landing() {
                     ) : (
                       <MessageCircle className="h-6 w-6 fill-white" />
                     )}
-                    {isSubscribing ? "Cadastrando..." : "Cadastrar"}
+                    {isSubscribing ? "Inscrevendo..." : "Entrar no Canal VIP"}
                   </Button>
                 </div>
               </form>
@@ -566,7 +549,7 @@ export default function Landing() {
             <Link to="/agenda" className="hover:text-primary transition-colors">Agenda</Link>
             <Link to="/coe-a-boa" className="hover:text-primary transition-colors">Coé a Boa?</Link>
             <Link to="/agenda" className="hover:text-primary transition-colors">Agenda Cultural</Link>
-            <Link to="/auth" className="hover:text-primary transition-colors">Divulgue seu evento</Link>
+            <Link to={user ? "/divulgador/status" : "/divulgar"} className="hover:text-primary transition-colors">Divulgue seu evento</Link>
             <a href="#contato" className="hover:text-primary transition-colors">Contato</a>
           </nav>
 

@@ -434,13 +434,8 @@ export default function AdminUsers() {
     <PageContainer className="space-y-6" maxWidth="5xl">
       <SectionHeader
         title="Gestão de Usuários"
-        subtitle="Convide pessoas e gerencie papéis e acesso sem alterar as configurações do sistema."
-        rightElement={
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={exportToPDF}>Exportar PDF</Button>
-            <SeniorUserActions onChanged={fetchUsers} />
-          </div>
-        }
+        subtitle="Gerencie os papéis e o acesso das contas existentes. Novas contas são exclusivas para administradores e divulgadores."
+        rightElement={<Button variant="outline" size="sm" onClick={exportToPDF}>Exportar PDF</Button>}
       />
       <UserKpis kpis={kpis as UserKpisData} />
       <label className="block space-y-2 text-sm font-medium">

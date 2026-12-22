@@ -152,7 +152,7 @@ export default function Header({ onMobileMenuToggle }: { onMobileMenuToggle?: ()
   const { isDivulgador } = useDivulgadorStatus();
   // Só Divulgador (ou admin) cria evento — o resto vai pedir acesso.
   const irParaDivulgar = () => {
-    if (!user) return navigate("/auth?redirect=/enviar-evento");
+    if (!user) return navigate("/divulgar");
     if (!isDivulgador) {
       toast.info("Acesso exclusivo para Divulgadores", {
         description: "Para divulgar eventos, você precisa ser aprovado como Divulgador.",

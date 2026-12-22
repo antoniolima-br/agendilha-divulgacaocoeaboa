@@ -35,6 +35,7 @@ export const ROUTES = {
   CADASTRO: "/cadastro",
   CADASTRO_PUBLICO: "/cadastro/publico",
   CADASTRO_DIVULGADOR: "/cadastro/divulgador",
+  DIVULGAR: "/divulgar",
   CADASTRO_ARTISTA: "/cadastro/artista",
   CADASTRO_BANDA: "/cadastro/banda",
   CADASTRO_SUCESSO: "/cadastro/sucesso",

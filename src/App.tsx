@@ -204,10 +204,11 @@ export const AppRoutes = () => (
         <Route path={ROUTES.MARKETING_UNSUBSCRIBE} element={<MarketingUnsubscribe />} />
         <Route path={ROUTES.MARKETING_DISPATCH} element={<AppShell showSidebar={true} maxWidth="xl"><ProtectedRoute><MarketingDispatch /></ProtectedRoute></AppShell>} />
 
-        {/* Cadastro por perfil (sem AppShell, fullscreen mobile-first) */}
+        {/* Cadastro de divulgadores e formulários públicos sem conta */}
         <Route path={ROUTES.CADASTRO} element={<CadastroPromotor />} />
-        <Route path={ROUTES.CADASTRO_PUBLICO} element={<Navigate to={ROUTES.LANDING} replace />} />
+        <Route path={ROUTES.CADASTRO_PUBLICO} element={<Navigate to={`${ROUTES.LANDING}#canal-vip`} replace />} />
         <Route path={ROUTES.CADASTRO_DIVULGADOR} element={<CadastroPromotor />} />
+        <Route path={ROUTES.DIVULGAR} element={<CadastroPromotor />} />
         <Route path={ROUTES.CADASTRO_ARTISTA} element={<CadastroArtista />} />
         <Route path={ROUTES.CADASTRO_BANDA} element={<ProtectedRoute><CadastroBanda /></ProtectedRoute>} />
         <Route path={ROUTES.CADASTRO_SUCESSO} element={<CadastroSucesso />} />

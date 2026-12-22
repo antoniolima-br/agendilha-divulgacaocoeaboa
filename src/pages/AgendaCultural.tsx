@@ -88,10 +88,7 @@ function AgendaCulturalInner() {
 
   const goToDivulgar = () => {
     if (!user) {
-      toast.info("Entra na sua conta primeiro", {
-        description: "Precisa estar logado pra divulgar um rolê.",
-      });
-      navigate("/auth?redirect=/enviar-evento");
+      navigate("/divulgar");
       return;
     }
     if (!isDivulgador) {

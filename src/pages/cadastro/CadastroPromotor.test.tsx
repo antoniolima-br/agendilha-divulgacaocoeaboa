@@ -15,6 +15,7 @@ function fillForm(path = "/cadastro/divulgador") {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/cadastro/divulgador" element={<CadastroPromotor />} />
+        <Route path="/divulgar" element={<CadastroPromotor />} />
         <Route path="/divulgador/status" element={<h1>Status da divulgação</h1>} />
         <Route path="/enviar-evento" element={<h1>Enviar evento</h1>} />
       </Routes>
@@ -39,6 +40,13 @@ describe("Cadastro de divulgador", () => {
   beforeEach(() => {
     auth.user = null;
     register.mockReset().mockResolvedValue({ signedIn: true });
+  });
+
+  it("explica em /divulgar que o Canal VIP não exige conta", () => {
+    fillForm("/divulgar");
+    expect(screen.getByText("A conta é só para quem quer divulgar.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Entre no Canal VIP" }).getAttribute("href")).toBe("/#canal-vip");
+    expect(screen.getByText(/só com seu WhatsApp, sem criar conta/)).toBeTruthy();
   });
 
   it.each([

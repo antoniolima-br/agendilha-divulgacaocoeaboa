@@ -1307,6 +1307,8 @@ export type Database = {
           id: string
           name: string | null
           neighborhood: string | null
+          phone: string | null
+          whatsapp_consent: boolean
         }
         Insert: {
           created_at?: string | null
@@ -1314,6 +1316,8 @@ export type Database = {
           id?: string
           name?: string | null
           neighborhood?: string | null
+          phone?: string | null
+          whatsapp_consent?: boolean
         }
         Update: {
           created_at?: string | null
@@ -1321,6 +1325,8 @@ export type Database = {
           id?: string
           name?: string | null
           neighborhood?: string | null
+          phone?: string | null
+          whatsapp_consent?: boolean
         }
         Relationships: []
       }
