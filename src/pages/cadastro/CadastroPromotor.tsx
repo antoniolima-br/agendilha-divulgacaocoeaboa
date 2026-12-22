@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { CheckCircle2, Loader2, Megaphone } from "lucide-react";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Loader2, Megaphone } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -22,11 +22,12 @@ export default function CadastroPromotor() {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [confirmation, setConfirmation] = useState<{ email: string; password: string; signedIn: boolean } | null>(null);
+  const [registration, setRegistration] = useState<"signing-in" | "login-required" | null>(null);
+  const loginPath = `${ROUTES.AUTH}?redirect=${encodeURIComponent(redirect)}`;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || registration) return;
     const values = new FormData(event.currentTarget);
     const value = (name: string) => String(values.get(name) ?? "");
     const password = value("password");
@@ -50,7 +51,7 @@ export default function CadastroPromotor() {
       const result = await callDivulgadorAuth({ action: "register", name: value("name").trim(), email,
         phone: normalizeBrPhone(phone), kind: value("kind"), project: value("project").trim(),
         city, neighborhood, password, accepted });
-      setConfirmation({ email, password, signedIn: result.signedIn });
+      setRegistration(result.signedIn ? "signing-in" : "login-required");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível concluir o cadastro. Tente novamente.");
     } finally {
@@ -58,22 +59,20 @@ export default function CadastroPromotor() {
     }
   }
 
-  if (confirmation || (user && !busy)) return (
+  if (user && !busy) return <Navigate to={redirect} replace />;
+  if (registration === "signing-in") return (
+    <main className="mx-auto max-w-md px-4 py-14">
+      <p role="status" className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Entrando na sua conta…
+      </p>
+    </main>
+  );
+  if (registration === "login-required") return (
     <main className="mx-auto max-w-md px-4 py-14">
       <Card className="space-y-4 p-6">
-        <CheckCircle2 className="h-8 w-8 text-primary" />
-        <h1 className="font-display text-2xl font-bold">{confirmation ? "Conta criada!" : "Você já entrou"}</h1>
-        {confirmation && <p className="break-all text-sm">E-mail: <strong>{confirmation.email}</strong></p>}
-        {confirmation && <div className="space-y-2">
-          <Label htmlFor="registered-password">Senha cadastrada</Label>
-          <PasswordInput id="registered-password" value={confirmation.password} readOnly autoComplete="off" />
-          <p className="text-sm text-muted-foreground">A senha fica oculta por padrão e só pode ser vista nesta tela.</p>
-        </div>}
-        {confirmation && <p className="text-sm text-muted-foreground">Seu pedido de acesso para divulgar foi enviado à equipe. Não é preciso confirmar a conta para entrar.</p>}
-        {confirmation && !confirmation.signedIn && !user && <p className="text-sm text-muted-foreground">Não conseguimos abrir a sessão automaticamente. Entre com o e-mail e a senha que você acabou de cadastrar.</p>}
-        <Button asChild className="w-full"><Link to={user || confirmation?.signedIn ? redirect : `${ROUTES.AUTH}?redirect=${encodeURIComponent(redirect)}`} onClick={() => setConfirmation(null)}>
-          {user || confirmation?.signedIn ? "Continuar para divulgar" : "Entrar"}
-        </Link></Button>
+        <h1 className="font-display text-2xl font-bold">Conta criada!</h1>
+        <p className="text-sm text-muted-foreground">Não conseguimos entrar automaticamente. Use o e-mail e a senha que você acabou de cadastrar.</p>
+        <Button asChild className="w-full"><Link to={loginPath}>Entrar</Link></Button>
       </Card>
     </main>
   );
