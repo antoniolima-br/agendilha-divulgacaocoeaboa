@@ -1,0 +1,97 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import AdminAuditLogs from './AdminAuditLogs';
+
+const { logSelect, order, limit, profileSelect, inProfiles, filterByActor, permissions } = vi.hoisted(() => ({
+  logSelect: vi.fn(),
+  order: vi.fn(),
+  limit: vi.fn(),
+  profileSelect: vi.fn(),
+  inProfiles: vi.fn(),
+  filterByActor: vi.fn(),
+  permissions: { isMaster: true, isSenior: false },
+}));
+
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: auditViewer }),
+}));
+
+vi.mock('@/hooks/useAppPermissions', () => ({
+  useAppPermissions: () => ({ ...permissions, hasPermission: () => true, loading: false }),
+}));
+
+vi.mock('@/integrations/supabase/client', () => ({
+  supabase: {
+    from: (table: string) => {
+      if (table === 'audit_logs') return { select: logSelect };
+      if (table === 'profiles') return { select: profileSelect };
+      throw new Error(`Tabela inesperada: ${table}`);
+    },
+  },
+}));
+
+vi.mock('@/lib/error-handler', () => ({ handleError: vi.fn() }));
+
+const auditViewer = { id: 'viewer-id' };
+const logBase = { created_at: '2026-01-01T12:00:00Z', resource_type: 'events', resource_id: 'event-1' };
+
+function renderPage() {
+  render(<MemoryRouter><AdminAuditLogs /></MemoryRouter>);
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  permissions.isMaster = true;
+  logSelect.mockReturnValue({ order, eq: filterByActor });
+  filterByActor.mockReturnValue({ order });
+  order.mockReturnValue({ limit });
+  profileSelect.mockReturnValue({ in: inProfiles });
+});
+
+afterEach(cleanup);
+
+describe('Logs de Auditoria', () => {
+  it('consulta os nomes pelo ID da conta sem perder as linhas de autores ausentes', async () => {
+    limit.mockResolvedValue({ data: [
+      { ...logBase, id: '1', actor_id: 'account-1', action: 'event_updated' },
+      { ...logBase, id: '2', actor_id: 'missing-actor', action: 'event_published' },
+      { ...logBase, id: '3', actor_id: null, action: 'event_archived' },
+      { ...logBase, id: '4', actor_id: 'account-1', action: 'event_reopened' },
+    ], error: null });
+    inProfiles.mockResolvedValue({ data: [{ user_id: 'account-1', responsible_name: 'Nome do autor' }], error: null });
+
+    renderPage();
+
+    expect(await screen.findAllByText('Nome do autor')).toHaveLength(2);
+    expect(screen.getByText('Usuário removido')).toBeInTheDocument();
+    expect(screen.getByText('Sistema / Usuário removido')).toBeInTheDocument();
+    expect(screen.getByText('event_archived')).toBeInTheDocument();
+    expect(logSelect).toHaveBeenCalledWith('id, actor_id, action, resource_type, resource_id, created_at');
+    expect(order).toHaveBeenCalledWith('created_at', { ascending: false });
+    expect(limit).toHaveBeenCalledWith(100);
+    expect(inProfiles).toHaveBeenCalledWith('user_id', ['account-1', 'missing-actor']);
+    expect(filterByActor).not.toHaveBeenCalled();
+  });
+
+  it('mantém o filtro de autor para quem não é master nem sênior e mostra o log mesmo se a consulta de nomes falhar', async () => {
+    permissions.isMaster = false;
+    limit.mockResolvedValue({ data: [{ ...logBase, id: '1', actor_id: auditViewer.id, action: 'event_updated' }], error: null });
+    inProfiles.mockResolvedValue({ data: null, error: { message: 'Consulta indisponível' } });
+
+    renderPage();
+
+    expect(await screen.findByText('Nome indisponível')).toBeInTheDocument();
+    expect(screen.getByText('event_updated')).toBeInTheDocument();
+    expect(filterByActor).toHaveBeenCalledWith('actor_id', auditViewer.id);
+  });
+
+  it('não consulta perfis quando os registros não têm autor identificado', async () => {
+    limit.mockResolvedValue({ data: [{ ...logBase, id: '1', actor_id: null, action: 'event_archived' }], error: null });
+
+    renderPage();
+
+    expect(await screen.findByText('Sistema / Usuário removido')).toBeInTheDocument();
+    expect(profileSelect).not.toHaveBeenCalled();
+  });
+});

@@ -6,16 +6,7 @@ import { Navigate, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { 
-  Loader2, 
-  History, 
-  User, 
-  Shield, 
-  Activity,
-  Filter,
-  RefreshCcw,
-  ArrowLeft
-} from "lucide-react";
+import { User, RefreshCcw, ArrowLeft } from "lucide-react";
 import { 
   Table, 
   TableBody, 
@@ -25,20 +16,13 @@ import {
   TableRow 
 } from "@/components/ui/table";
 import { useAppPermissions } from "@/hooks/useAppPermissions";
-import Header from "@/components/Header";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { LoadingState } from "@/components/ui/LoadingState";
+import type { Tables } from "@/integrations/supabase/types";
 
-interface AuditLog {
-  id: string;
-  actor_id: string;
-  actor_name?: string;
-  action: string;
-  resource_type: string;
-  resource_id: string;
-  created_at: string;
-  reason: string;
-}
+type AuditLog = Pick<Tables<'audit_logs'>, 'id' | 'action' | 'resource_type' | 'resource_id' | 'created_at'> & {
+  actor_name: string;
+};
 
 export default function AdminAuditLogs() {
   const { user } = useAuth();
@@ -53,10 +37,7 @@ export default function AdminAuditLogs() {
     try {
       let query = supabase
         .from('audit_logs')
-        .select(`
-          *,
-          actor:profiles!audit_logs_actor_id_fkey(responsible_name)
-        `);
+        .select('id, actor_id, action, resource_type, resource_id, created_at');
 
       if (!isMaster && !isSenior) {
         query = query.eq('actor_id', user.id);
@@ -67,9 +48,34 @@ export default function AdminAuditLogs() {
         .limit(100);
 
       if (error) throw error;
+      const actorIds = [...new Set(data.flatMap(({ actor_id }) => actor_id ? [actor_id] : []))];
+      const actorNames = new Map<string, string | null>();
+      let namesUnavailable = false;
+
+      if (actorIds.length > 0) {
+        try {
+          const { data: profiles, error: profilesError } = await supabase
+            .from('profiles')
+            .select('user_id, responsible_name')
+            .in('user_id', actorIds);
+
+          if (profilesError) throw profilesError;
+          for (const profile of profiles ?? []) {
+            actorNames.set(profile.user_id, profile.responsible_name?.trim() || null);
+          }
+        } catch (profilesError) {
+          namesUnavailable = true;
+          handleError(profilesError, { context: 'AdminAuditLogs.fetchActorNames', silent: true });
+        }
+      }
+
       setLogs(data.map(log => ({
         ...log,
-        actor_name: (log.actor as any)?.responsible_name || 'Sistema/Removido'
+        actor_name: log.actor_id === null
+          ? 'Sistema / Usuário removido'
+          : namesUnavailable || actorNames.has(log.actor_id)
+            ? actorNames.get(log.actor_id) || 'Nome indisponível'
+            : 'Usuário removido',
       })));
     } catch (error) {
       handleError(error, { context: "AdminAuditLogs.fetch", fallback: "Não deu pra carregar o histórico. Tenta de novo." });
@@ -136,7 +142,7 @@ export default function AdminAuditLogs() {
                   logs.map((log) => (
                     <TableRow key={log.id} className="hover:bg-muted/5">
                       <TableCell className="text-xs font-mono text-muted-foreground">
-                        {new Date(log.created_at).toLocaleString('pt-BR')}
+                        {log.created_at ? new Date(log.created_at).toLocaleString('pt-BR') : '—'}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
