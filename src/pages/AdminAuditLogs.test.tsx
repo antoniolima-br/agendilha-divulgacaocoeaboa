@@ -43,6 +43,7 @@ function renderPage() {
 beforeEach(() => {
   vi.resetAllMocks();
   permissions.isMaster = true;
+  permissions.isSenior = false;
   logSelect.mockReturnValue({ order, eq: filterByActor });
   filterByActor.mockReturnValue({ order });
   order.mockReturnValue({ limit });
@@ -67,23 +68,32 @@ describe('Logs de Auditoria', () => {
     expect(screen.getByText('Usuário removido')).toBeInTheDocument();
     expect(screen.getByText('Sistema / Usuário removido')).toBeInTheDocument();
     expect(screen.getByText('event_archived')).toBeInTheDocument();
-    expect(logSelect).toHaveBeenCalledWith('id, actor_id, action, resource_type, resource_id, created_at');
+    expect(logSelect).toHaveBeenCalledWith('id, actor_id, action, resource_type, resource_id, created_at, previous_value, new_value');
     expect(order).toHaveBeenCalledWith('created_at', { ascending: false });
     expect(limit).toHaveBeenCalledWith(100);
     expect(inProfiles).toHaveBeenCalledWith('user_id', ['account-1', 'missing-actor']);
     expect(filterByActor).not.toHaveBeenCalled();
   });
 
-  it('mantém o filtro de autor para quem não é master nem sênior e mostra o log mesmo se a consulta de nomes falhar', async () => {
+  it('não consulta o histórico para quem não é Master nem Sênior', () => {
     permissions.isMaster = false;
-    limit.mockResolvedValue({ data: [{ ...logBase, id: '1', actor_id: auditViewer.id, action: 'event_updated' }], error: null });
+    renderPage();
+    expect(logSelect).not.toHaveBeenCalled();
+  });
+
+  it('mostra ao Sênior mudanças feitas por outros autores e os valores antes e depois', async () => {
+    permissions.isMaster = false;
+    permissions.isSenior = true;
+    limit.mockResolvedValue({ data: [{ ...logBase, id: '1', actor_id: 'outra-conta', action: 'account_assign_role', previous_value: { profile: 'comercial' }, new_value: { profile: 'financeiro' } }], error: null });
     inProfiles.mockResolvedValue({ data: null, error: { message: 'Consulta indisponível' } });
 
     renderPage();
 
     expect(await screen.findByText('Nome indisponível')).toBeInTheDocument();
-    expect(screen.getByText('event_updated')).toBeInTheDocument();
-    expect(filterByActor).toHaveBeenCalledWith('actor_id', auditViewer.id);
+    expect(screen.getByText('account_assign_role')).toBeInTheDocument();
+    expect(screen.getByText(/"comercial"/)).toBeInTheDocument();
+    expect(screen.getByText(/"financeiro"/)).toBeInTheDocument();
+    expect(filterByActor).not.toHaveBeenCalled();
   });
 
   it('não consulta perfis quando os registros não têm autor identificado', async () => {

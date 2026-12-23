@@ -2838,6 +2838,8 @@ export type Database = {
       increment_views: { Args: { event_id: string }; Returns: undefined }
       is_admin_or_master: { Args: { p_user_id: string }; Returns: boolean }
       is_master: { Args: { _user_id: string }; Returns: boolean }
+      rbac_list_users: { Args: never; Returns: Json }
+      rbac_staff: { Args: { p_id: string }; Returns: boolean }
       is_promotor: { Args: { _user_id: string }; Returns: boolean }
       owns_artist_media_path: { Args: { _name: string }; Returns: boolean }
       process_expired_highlights: {

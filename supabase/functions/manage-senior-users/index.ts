@@ -9,8 +9,8 @@ const headers = {
   "Cache-Control": "no-store",
 };
 const json = (value: object, status = 200) => new Response(JSON.stringify(value), { status, headers });
-const blocked = "Seu perfil permite visualizar, mas não alterar configurações do sistema.";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const statusCodes: Record<string, number> = { "42501": 403, P0002: 404, "23514": 409, "22023": 400 };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers });
@@ -26,34 +26,33 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Pedido inválido." }, 400);
     const { action } = body;
-    if (!["invite", "create", "assign_role", "deactivate", "archive"].includes(action)) {
+    if (!["create", "assign_role", "deactivate", "reactivate", "archive", "edit"].includes(action)) {
       return json({ error: "Ação inválida." }, 400);
     }
-    const isNewAccount = action === "invite" || action === "create";
-    if (!isNewAccount && (typeof body.user_id !== "string" || !uuid.test(body.user_id))) {
-      return json({ error: "Conta inválida." }, 400);
-    }
-    if (action === "assign_role" && body.role !== "user" && body.role !== "senior") {
-      return json({ error: blocked }, 403);
-    }
-
     const service = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    // The actor always comes from the verified token, never from the request body.
-    const { error } = await service.rpc("manage_senior_users", {
-      p_actor: user.id,
-      p_action: action,
-      p_target: isNewAccount ? null : body.user_id,
-      p_role: action === "assign_role" ? body.role : null,
-    });
-    if (error) {
-      const status = ({ "42501": 403, P0002: 404, "23514": 409, "22023": 400 } as Record<string, number>)[error.code];
+    const role = typeof body.role === "string" ? body.role : null;
+    if (action !== "create") {
+      if (typeof body.user_id !== "string" || !uuid.test(body.user_id)) return json({ error: "Conta inválida." }, 400);
+      const { error } = await service.rpc("rbac_manage_user", {
+        p_actor: user.id,
+        p_action: action,
+        p_target: body.user_id,
+        p_role: role,
+        p_confirmed: body.confirmed === true,
+        p_fields: action === "edit" ? {
+          responsible_name: typeof body.responsible_name === "string" ? body.responsible_name : null,
+          ...(typeof body.phone === "string" ? { phone: body.phone } : {}),
+          address_neighborhood: typeof body.address_neighborhood === "string" ? body.address_neighborhood : null,
+        } : {},
+      });
+      if (!error) return json({ ok: true });
+      const status = statusCodes[error.code];
       if (status) return json({ error: error.message }, status);
-      console.error("manage_senior_users failed", error.code);
+      console.error("rbac_manage_user failed", error.code);
       return json({ error: "Não foi possível concluir a ação." }, 500);
     }
-    if (!isNewAccount) return json({ ok: true });
 
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
@@ -61,38 +60,25 @@ Deno.serve(async (req) => {
         || email.endsWith("@phone.agendilha.app")) {
       return json({ error: "Informe um nome e um e-mail válido." }, 400);
     }
-    if (action === "create") {
-      if (!["admin", "comercial", "curadoria", "divulgador"].includes(body.role)) {
-        return json({ error: "Selecione um perfil válido." }, 400);
-      }
-      const tempPassword = generateTempPassword(12);
-      const { error: createError } = await service.auth.admin.createUser({
-        email,
-        password: tempPassword,
-        email_confirm: true,
-        user_metadata: { name },
-        app_metadata: { admin_account_setup: { actor: user.id, profile: body.role } },
-      });
-      if (createError) {
-        if (["email_exists", "user_already_exists"].includes(createError.code ?? "")) {
-          return json({ error: "Já existe uma conta com este e-mail." }, 409);
-        }
-        console.error("admin user creation failed", createError.code);
-        return json({ error: "Não foi possível criar a conta." }, 500);
-      }
-      return json({ tempPassword }, 201);
-    }
-    // Invite only: the administrator never sees or supplies another user's password.
-    const { error: inviteError } = await service.auth.admin.inviteUserByEmail(email, { data: { name } });
-    if (inviteError) {
-      if (["email_exists", "user_already_exists"].includes(inviteError.code ?? "")) {
+    const { error: assignmentError } = await service.rpc("rbac_check_assignment", { p_actor: user.id, p_profile: role });
+    if (assignmentError) return json({ error: statusCodes[assignmentError.code] ? assignmentError.message : "Não foi possível validar o perfil." }, statusCodes[assignmentError.code] ?? 500);
+
+    const tempPassword = generateTempPassword(12);
+    const { error: createError } = await service.auth.admin.createUser({
+      email,
+      password: tempPassword,
+      email_confirm: true,
+      user_metadata: { name },
+      app_metadata: { admin_account_setup: { actor: user.id, profile: role } },
+    });
+    if (createError) {
+      if (["email_exists", "user_already_exists"].includes(createError.code ?? "")) {
         return json({ error: "Já existe uma conta com este e-mail." }, 409);
       }
-      if (inviteError.status === 429) return json({ error: "Limite de convites atingido. Tente novamente mais tarde." }, 429);
-      console.error("user invite failed", inviteError.code);
-      return json({ error: "Não foi possível enviar o convite. Verifique o envio de e-mails do projeto." }, 502);
+      console.error("admin user creation failed", createError.code);
+      return json({ error: "Não foi possível criar a conta." }, 500);
     }
-    return json({ ok: true }, 201);
+    return json({ tempPassword }, 201);
   } catch (error) {
     console.error("manage-senior-users unexpected failure", error instanceof Error ? error.name : "unknown");
     return json({ error: "Não foi possível concluir a ação." }, 500);

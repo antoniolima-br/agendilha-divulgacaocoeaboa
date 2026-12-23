@@ -15,9 +15,11 @@ describe("CreateUserDialog", () => {
     const submit = screen.getByRole("button", { name: "Criar usuário" });
     expect(submit).toBeDisabled();
     const profile = screen.getByRole("combobox", { name: "Perfil" });
-    for (const label of ["Administrador", "Comercial", "Curadoria", "Divulgador"]) {
+    for (const label of ["Admin · Comercial", "Admin · Curadoria", "Admin · Financeiro", "Admin · MKT", "Divulgador"]) {
       expect(screen.getByRole("option", { name: label })).toBeInTheDocument();
     }
+    expect(screen.queryByRole("option", { name: "Master" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Sênior" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "  Ana Sousa  " } });
     fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "ANA@example.com" } });
     fireEvent.change(profile, { target: { value: "curadoria" } });

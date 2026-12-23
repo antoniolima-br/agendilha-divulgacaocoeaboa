@@ -235,7 +235,7 @@ export const sidebarConfig: SidebarSection[] = [
         label: "Gestão de Usuários",
         path: ROUTES.ADMIN_USERS,
         icon: Users,
-        roles: ["admin", "master"]
+        roles: ["master"]
       }
     ]
   },

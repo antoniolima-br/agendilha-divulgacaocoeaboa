@@ -24,7 +24,7 @@ import NotFound from "./pages/NotFound";
 // Lazy-loaded routes (code-split)
 const Auth = lazy(() => import("./pages/Auth"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
-const AdminUsers = lazy(() => import("./pages/AdminUsers"));
+const AdminUsers = lazy(() => import("./pages/ManagedAccounts"));
 const AdminReports = lazy(() => import("./pages/AdminReports"));
 const AdminEvents = lazy(() => import("./pages/AdminEvents"));
 const AgendaCultural = lazy(() => import("./pages/AgendaCultural"));
@@ -247,7 +247,6 @@ export const AppRoutes = () => (
         {/* Admin Pages - Full sidebar integration */}
         <Route element={<ProtectedRoute requiredPermission="events.read"><AppShell showSidebar={true} maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
           <Route path={ROUTES.ADMIN_EVENTS} element={<AdminEvents />} />
-          <Route path={ROUTES.ADMIN_USERS} element={<AdminUsers />} />
           <Route path={ROUTES.ADMIN_COLLABORATORS} element={<AdminCollaborators />} />
           <Route path={ROUTES.ADMIN_NEWSLETTER} element={<AdminNewsletter />} />
           <Route path={ROUTES.ADMIN_ARTISTS} element={<AdminArtists />} />
@@ -275,12 +274,17 @@ export const AppRoutes = () => (
         </Route>
 
 
+        {/* Gestão e auditoria aplicam suas próprias verificações de acesso. */}
+        <Route element={<ProtectedRoute><AppShell showSidebar maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
+          <Route path={ROUTES.ADMIN_USERS} element={<AdminUsers />} />
+          <Route path={ROUTES.MASTER_USUARIOS} element={<Navigate to={ROUTES.ADMIN_USERS} replace />} />
+          <Route path={ROUTES.MASTER_LOGS} element={<Navigate to={ROUTES.ADMIN_AUDIT} replace />} />
+          <Route path={ROUTES.ADMIN_AUDIT} element={<AdminAuditLogs />} />
+        </Route>
+
         {/* Painéis estratégicos: Master edita, Sênior consulta. */}
         <Route element={<ProtectedRoute masterOnly><AppShell showSidebar={true} maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
           <Route path={ROUTES.MASTER_DASHBOARD} element={<AdminMaster />} />
-          <Route path={ROUTES.MASTER_USUARIOS} element={<AdminUsers />} />
-          <Route path={ROUTES.MASTER_LOGS} element={<AdminAuditLogs />} />
-          <Route path={ROUTES.ADMIN_AUDIT} element={<AdminAuditLogs />} />
           <Route path={ROUTES.RANKING} element={<Ranking />} />
         </Route>
 

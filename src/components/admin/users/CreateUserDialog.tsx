@@ -8,14 +8,10 @@ import { Label } from "@/components/ui/label";
 import { callEdge } from "@/lib/edge";
 import { getErrorMessage } from "@/lib/error-handler";
 
-const profiles = [
-  { value: "admin", label: "Administrador" },
-  { value: "comercial", label: "Comercial" },
-  { value: "curadoria", label: "Curadoria" },
-  { value: "divulgador", label: "Divulgador" },
-];
+import { assignableProfiles } from "./managedProfiles";
 
-export function CreateUserDialog({ onCreated }: { onCreated: () => Promise<void> }) {
+export function CreateUserDialog({ onCreated, isMaster = false }: { onCreated: () => Promise<void>; isMaster?: boolean }) {
+  const profiles = assignableProfiles(isMaster);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");

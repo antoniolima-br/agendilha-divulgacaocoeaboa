@@ -20,14 +20,14 @@ import { SectionHeader } from "@/components/ui/SectionHeader";
 import { LoadingState } from "@/components/ui/LoadingState";
 import type { Tables } from "@/integrations/supabase/types";
 
-type AuditLog = Pick<Tables<'audit_logs'>, 'id' | 'action' | 'resource_type' | 'resource_id' | 'created_at'> & {
+type AuditLog = Pick<Tables<'audit_logs'>, 'id' | 'action' | 'resource_type' | 'resource_id' | 'created_at' | 'previous_value' | 'new_value'> & {
   actor_name: string;
 };
 
 export default function AdminAuditLogs() {
   const { user } = useAuth();
-  const { hasPermission, isMaster, isSenior, loading: permsLoading } = useAppPermissions();
-  const canReadAudit = hasPermission('audit_logs.read');
+  const { isMaster, isSenior, loading: permsLoading } = useAppPermissions();
+  const canReadAudit = isMaster || isSenior;
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -35,15 +35,9 @@ export default function AdminAuditLogs() {
     if (!user || !canReadAudit) return;
     setLoading(true);
     try {
-      let query = supabase
+      const { data, error } = await supabase
         .from('audit_logs')
-        .select('id, actor_id, action, resource_type, resource_id, created_at');
-
-      if (!isMaster && !isSenior) {
-        query = query.eq('actor_id', user.id);
-      }
-
-      const { data, error } = await query
+        .select('id, actor_id, action, resource_type, resource_id, created_at, previous_value, new_value')
         .order('created_at', { ascending: false })
         .limit(100);
 
@@ -82,14 +76,14 @@ export default function AdminAuditLogs() {
     } finally {
       setLoading(false);
     }
-  }, [user, canReadAudit, isMaster, isSenior]);
+  }, [user, canReadAudit]);
 
   useEffect(() => {
     void fetchLogs();
   }, [fetchLogs]);
 
   if (permsLoading) return <LoadingState fullPage message="Verificando permissões..." />;
-  if (!hasPermission('audit_logs.read')) return <Navigate to="/" replace />;
+  if (!canReadAudit) return <Navigate to="/" replace />;
 
   return (
     <div className="pb-16 animate-fade-in">
@@ -160,6 +154,15 @@ export default function AdminAuditLogs() {
                       </TableCell>
                       <TableCell className="text-[10px] font-mono text-muted-foreground">
                         {log.resource_id}
+                        {(log.previous_value != null || log.new_value != null) && (
+                          <details className="mt-1 text-xs">
+                            <summary className="cursor-pointer font-sans font-medium text-primary">Ver antes e depois</summary>
+                            <div className="mt-2 min-w-44 space-y-2">
+                              <div><strong>Antes</strong><pre className="whitespace-pre-wrap break-all">{log.previous_value == null ? '—' : JSON.stringify(log.previous_value, null, 2)}</pre></div>
+                              <div><strong>Depois</strong><pre className="whitespace-pre-wrap break-all">{log.new_value == null ? '—' : JSON.stringify(log.new_value, null, 2)}</pre></div>
+                            </div>
+                          </details>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))
