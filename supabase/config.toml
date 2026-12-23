@@ -5,6 +5,9 @@ enable_signup = false
 minimum_password_length = 6
 password_requirements = ""
 
+[auth.email]
+enable_confirmations = false
+
 [functions.pin-reset-password]
 verify_jwt = false
 

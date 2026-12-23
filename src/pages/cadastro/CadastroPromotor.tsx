@@ -12,6 +12,8 @@ import { normalizeBrPhone, maskBrPhone, validateWhatsappForAccount } from "@/lib
 import { callDivulgadorAuth } from "@/lib/divulgadorAuth";
 import { ROUTES } from "@/routes/config";
 
+const PASSWORD_MISMATCH = "As senhas não coincidem";
+
 export default function CadastroPromotor() {
   const { user } = useAuth();
   const [params] = useSearchParams();
@@ -31,6 +33,10 @@ export default function CadastroPromotor() {
     const values = new FormData(event.currentTarget);
     const value = (name: string) => String(values.get(name) ?? "");
     const password = value("password");
+    if (password !== value("passwordConfirmation")) {
+      setError(PASSWORD_MISMATCH);
+      return;
+    }
     const email = value("email").trim().toLowerCase();
     const city = value("city").trim();
     const neighborhood = value("neighborhood").trim();
@@ -105,6 +111,11 @@ export default function CadastroPromotor() {
             <PasswordInput id="reg-password" name="password" autoComplete="new-password" minLength={6} maxLength={72} required aria-describedby="reg-password-hint" />
             <p id="reg-password-hint" className="text-sm text-muted-foreground">Use uma senha fácil de lembrar. Mínimo de 6 caracteres.</p>
           </div>
+          <div className="space-y-2"><Label htmlFor="reg-password-confirmation">Confirme sua senha</Label>
+            <PasswordInput id="reg-password-confirmation" name="passwordConfirmation" autoComplete="new-password"
+              aria-invalid={error === PASSWORD_MISMATCH || undefined}
+              aria-describedby={error === PASSWORD_MISMATCH ? "reg-error" : undefined} />
+          </div>
           <div className="space-y-1.5">
             <div className="flex items-start gap-2">
               <Checkbox id="reg-accept" checked={accepted} onCheckedChange={(value) => setAccepted(value === true)} className="mt-0.5" />
@@ -112,7 +123,7 @@ export default function CadastroPromotor() {
             </div>
             <Link to={ROUTES.TERMOS} target="_blank" rel="noopener noreferrer" className="ml-6 text-sm text-primary underline">Ler os termos de uso (abre em nova aba)</Link>
           </div>
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {error && <p id="reg-error" role="alert" className="text-sm text-destructive">{error}</p>}
           <Button type="submit" disabled={busy} className="w-full">
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Criar conta e entrar
           </Button>

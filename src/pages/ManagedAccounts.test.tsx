@@ -40,6 +40,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Decisões cadastrais na Central de Usuários", () => {
+  it("mostra um novo Divulgador pendente na aba Cadastrados", async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: [{
+      ...pending, is_registered: false, pending_request: true, system_roles: ["divulgador"], source: "E-mail",
+    }], error: null });
+    renderAccounts(["curadoria", "usuarios"]);
+    const row = await screen.findByRole("row", { name: /cadastro de teste/i });
+    expect(within(row).getByText("Divulgador")).toBeInTheDocument();
+    expect(within(row).getByText("Pendente")).toBeInTheDocument();
+  });
+
   it.each([
     ["Curadoria", ["curadoria", "usuarios"]],
     ["Sênior", ["curadoria", "usuarios", "governanca"]],

@@ -28,6 +28,7 @@ function fillForm(path = "/cadastro/divulgador") {
   fireEvent.change(screen.getByLabelText("Tipo de divulgador"), { target: { value: "artista" } });
   fireEvent.change(screen.getByLabelText("Nome do negócio ou projeto"), { target: { value: "Projeto da Maria" } });
   fireEvent.change(screen.getByLabelText("Crie uma senha"), { target: { value: "abcdef" } });
+  fireEvent.change(screen.getByLabelText("Confirme sua senha"), { target: { value: "abcdef" } });
   fireEvent.click(screen.getByRole("checkbox"));
   return () => view.rerender(page());
 }
@@ -62,6 +63,7 @@ describe("Cadastro de divulgador", () => {
     expect(register).toHaveBeenCalledWith({ action: "register", name: "Maria da Silva", email: "maria@example.com", phone: "21987654321", kind: "artista", project: "Projeto da Maria", city: "", neighborhood: "Ilha do Governador", password: "abcdef", accepted: true });
     expect(screen.queryByLabelText("Senha cadastrada")).toBeNull();
     expect(screen.queryByText(/código/i)).toBeNull();
+    expect(screen.queryByText(/(?:verifique|confirme) seu e-mail/i)).toBeNull();
     auth.user = { id: "divulgador" };
     updateAuth();
     expect(await screen.findByRole("heading", { name: heading })).toBeTruthy();
@@ -77,10 +79,22 @@ describe("Cadastro de divulgador", () => {
     expect(screen.queryByLabelText("Senha cadastrada")).toBeNull();
   });
 
+  it.each(["abcdef ", "abcdeF", ""])("bloqueia o envio quando a confirmação é %j", (confirmation) => {
+    fillForm();
+    fireEvent.change(screen.getByLabelText("Cidade"), { target: { value: "Rio de Janeiro" } });
+    const field = screen.getByLabelText("Confirme sua senha");
+    fireEvent.change(field, { target: { value: confirmation } });
+    submit();
+    expect(screen.getByRole("alert").textContent).toBe("As senhas não coincidem");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(register).not.toHaveBeenCalled();
+  });
+
   it("rejeita uma senha com menos de seis caracteres antes de enviar", () => {
     fillForm();
     fireEvent.change(screen.getByLabelText("Cidade"), { target: { value: "Rio de Janeiro" } });
     fireEvent.change(screen.getByLabelText("Crie uma senha"), { target: { value: "abcde" } });
+    fireEvent.change(screen.getByLabelText("Confirme sua senha"), { target: { value: "abcde" } });
     submit();
     expect(screen.getByRole("alert").textContent).toBe("A senha precisa de pelo menos 6 caracteres.");
     expect(register).not.toHaveBeenCalled();
