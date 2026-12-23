@@ -1,4 +1,6 @@
-import { useNavigate, useParams, Link } from "react-router-dom";
+import { Navigate, useNavigate, useParams, Link } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
+import { ROUTES } from "@/routes/config";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { DiscoveryEventCard } from "@/components/DiscoveryEventCard";
@@ -8,21 +10,39 @@ import { Globe, MessageCircle, MapPin, Megaphone } from "lucide-react";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { AppShell } from "@/components/layout/AppShell";
 import { SeoHead } from "@/components/seo/SeoHead";
-import { cn } from "@/lib/utils";
 import { InlineError } from "@/components/errors/InlineError";
-
 
 export default function PublicProfile() {
   const { userId } = useParams<{ userId: string }>();
+  const { user, loading } = useAuth();
+
+  if (loading) return <LoadingState fullPage message="Conferindo seu acesso..." />;
+  if (!user) return <Navigate to={ROUTES.AUTH} replace />;
+  if (!userId || user.id !== userId) {
+    return (
+      <AppShell maxWidth="md">
+        <div className="py-20 text-center">
+          <h1 className="text-2xl font-bold">Acesso negado</h1>
+          <p className="mt-2 text-muted-foreground">Este perfil é privado e só pode ser aberto pelo titular.</p>
+          <Button asChild className="mt-4 rounded-full"><Link to={ROUTES.DIVULGADOR_STATUS}>Ver meu painel</Link></Button>
+        </div>
+      </AppShell>
+    );
+  }
+
+  return <OwnProfile key={user.id} userId={user.id} />;
+}
+
+function OwnProfile({ userId }: { userId: string }) {
   const navigate = useNavigate();
 
   const { data: profile, isLoading: loadingProfile, error: profileError, refetch: refetchProfile } = useQuery({
-    queryKey: ["public-profile", userId],
+    queryKey: ["own-divulgador-profile", userId],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("profiles")
-        .select("id, company_name, responsible_name, avatar_url, address_neighborhood, user_type, whatsapp_phone, contact_social")
-        .eq("id", userId)
+        .select("company_name, responsible_name, avatar_url, address_neighborhood, user_type, whatsapp_phone, contact_social")
+        .eq("user_id", userId)
         .single();
       if (error) throw error;
       return data;

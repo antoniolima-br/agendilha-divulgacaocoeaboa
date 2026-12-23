@@ -442,38 +442,6 @@ export default function Header({ onMobileMenuToggle }: { onMobileMenuToggle?: ()
                   )}
                   
 
-                  {(isAdmin || isMaster) && user && (
-                    <DropdownMenuItem 
-                      onClick={async () => {
-                        const shareUrl = `${window.location.origin}/divulgador/${user.id}`;
-                        const shareText = `Confira meu perfil de divulgador no AgendIlha: ${shareUrl}`;
-                        
-                        if (navigator.share) {
-                          try {
-                            await navigator.share({
-                              title: 'Perfil no AgendIlha',
-                              text: shareText,
-                              url: shareUrl,
-                            });
-                          } catch (err) {
-                            console.error("Erro ao compartilhar:", err);
-                          }
-                        } else {
-                          try {
-                            await navigator.clipboard.writeText(shareUrl);
-                            toast.success("Link do perfil copiado!");
-                          } catch (err) {
-                            toast.error("Não foi possível copiar o link.");
-                          }
-                        }
-                      }} 
-                      className="cursor-pointer font-medium text-primary"
-                    >
-                      <Share2 className="h-4 w-4 mr-2 text-primary" />
-                      Compartilhar Perfil
-                    </DropdownMenuItem>
-                  )}
-
                   {(isAdmin || isMaster) && <DropdownMenuSeparator />}
 
                   <DropdownMenuItem onClick={signOut} className="cursor-pointer text-destructive focus:text-destructive">

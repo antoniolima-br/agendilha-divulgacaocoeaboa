@@ -1,26 +1,57 @@
-import { describe, it, expect } from 'vitest';
+import { createElement } from "react";
+import { cleanup, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import PublicProfile from "@/pages/divulgador/PublicProfile";
 
-describe('Public Profile and Explorer Route Logic', () => {
-  it('verifies route formatting for slugs', () => {
-    const mockEvent = { id: '123', slug: 'meu-evento-top' };
-    const getRoute = (ev: { id: string; slug?: string }) => `/evento/${ev.slug || ev.id}`;
-    
-    expect(getRoute(mockEvent)).toBe('/evento/meu-evento-top');
-    expect(getRoute({ id: '456' })).toBe('/evento/456');
+const mocks = vi.hoisted(() => ({
+  user: null as { id: string } | null,
+  from: vi.fn(),
+}));
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: mocks.user, loading: false }) }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: mocks.from } }));
+vi.mock("@/components/layout/AppShell", () => ({ AppShell: ({ children }: { children: React.ReactNode }) => children }));
+
+afterEach(() => {
+  cleanup();
+  mocks.from.mockReset();
+  mocks.user = null;
+});
+
+function openProfile(target: string) {
+  render(createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
+    createElement(MemoryRouter, { initialEntries: [`/divulgador/${target}`] },
+      createElement(Routes, null,
+        createElement(Route, { path: "/divulgador/:userId", element: createElement(PublicProfile) }),
+        createElement(Route, { path: "/auth", element: createElement("h1", null, "Entrar") }),
+      ),
+    ),
+  ));
+}
+
+describe("Acesso direto ao perfil do divulgador", () => {
+  it("pede login sem consultar dados do perfil", async () => {
+    openProfile("outro");
+    expect(await screen.findByRole("heading", { name: "Entrar" })).toBeTruthy();
+    expect(mocks.from).not.toHaveBeenCalled();
   });
 
-  it('validates profile field fallback logic', () => {
-    const mockProfile = { 
-      company_name: 'Minha Empresa', 
-      responsible_name: 'João' 
-    };
-    
-    const displayName = mockProfile.company_name || mockProfile.responsible_name || 'Divulgador AgendIlha';
-    expect(displayName).toBe('Minha Empresa');
-    
-    const emptyProfile = { company_name: null, responsible_name: null };
-    // @ts-ignore
-    const fallbackName = emptyProfile.company_name || emptyProfile.responsible_name || 'Divulgador AgendIlha';
-    expect(fallbackName).toBe('Divulgador AgendIlha');
+  it("nega o acesso a outra conta antes de consultar o banco", () => {
+    mocks.user = { id: "titular" };
+    openProfile("outro");
+    expect(screen.getByRole("heading", { name: "Acesso negado" })).toBeTruthy();
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it("consulta o próprio perfil e lista apenas eventos da conta autenticada", async () => {
+    mocks.user = { id: "titular" };
+    const profileEq = vi.fn().mockReturnValue({ single: async () => ({ data: { company_name: "Meu projeto" }, error: null }) });
+    const eventsEq = vi.fn().mockReturnValue({ eq: () => ({ order: async () => ({ data: [], error: null }) }) });
+    mocks.from.mockImplementation((table: string) => ({ select: () => ({ eq: table === "profiles" ? profileEq : eventsEq }) }));
+    openProfile("titular");
+    expect(await screen.findByRole("heading", { name: "Meu projeto" })).toBeTruthy();
+    expect(profileEq).toHaveBeenCalledWith("user_id", "titular");
+    expect(eventsEq).toHaveBeenCalledWith("user_id", "titular");
   });
 });

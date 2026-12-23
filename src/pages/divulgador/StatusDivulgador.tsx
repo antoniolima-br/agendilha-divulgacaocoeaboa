@@ -13,47 +13,13 @@ import {
   LayoutDashboard,
   Calendar,
   ExternalLink,
-  Share2,
-  Copy,
-  MessageCircle
 } from "lucide-react";
-import { toast } from "sonner";
 import { formatBrazilianDate } from "@/lib/date-utils";
 
 export default function StatusDivulgador() {
   const { user } = useAuth();
   const { loading, isDivulgador, request } = useDivulgadorStatus();
   const navigate = useNavigate();
-
-  const handleShare = async () => {
-    const shareUrl = `${window.location.origin}/divulgador/${user?.id}`;
-    const shareText = `Confira meu perfil no AgendIlha e acompanhe meus eventos: ${shareUrl}`;
-    
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: 'Meu Perfil no AgendIlha',
-          text: shareText,
-          url: shareUrl,
-        });
-      } catch (err) {
-        console.error("Erro ao compartilhar:", err);
-      }
-    } else {
-      try {
-        await navigator.clipboard.writeText(shareText);
-        toast.success("Link copiado para a área de transferência!");
-      } catch (err) {
-        toast.error("Não foi possível copiar o link.");
-      }
-    }
-  };
-
-  const handleWhatsAppShare = () => {
-    const shareUrl = `${window.location.origin}/divulgador/${user?.id}`;
-    const shareText = encodeURIComponent(`Confira meu perfil no AgendIlha e acompanhe meus eventos: ${shareUrl}`);
-    window.open(`https://wa.me/?text=${shareText}`, '_blank');
-  };
 
   if (loading) return <LoadingState message="Conferindo seu perfil..." />;
 
@@ -86,33 +52,16 @@ export default function StatusDivulgador() {
             Divulgar novo evento
           </Button>
           
-          <div className="grid grid-cols-2 gap-2">
-            <Button 
-              variant="secondary"
-              className="rounded-full h-12 font-bold"
-              onClick={handleShare}
+          {user && (
+            <Button
+              variant="ghost"
+              className="rounded-full h-12 font-bold text-primary"
+              onClick={() => navigate(`/divulgador/${user.id}`)}
             >
-              <Share2 className="h-4 w-4 mr-2" />
-              Compartilhar
+              <ExternalLink className="h-4 w-4 mr-2" />
+              Ver meu perfil privado
             </Button>
-            <Button 
-              variant="secondary"
-              className="rounded-full h-12 font-bold bg-[#25D366] text-white hover:bg-[#25D366]/90"
-              onClick={handleWhatsAppShare}
-            >
-              <MessageCircle className="h-4 w-4 mr-2" />
-              WhatsApp
-            </Button>
-          </div>
-
-          <Button 
-            variant="ghost"
-            className="rounded-full h-12 font-bold text-primary"
-            onClick={() => navigate(`/divulgador/${user?.id}`)}
-          >
-            <ExternalLink className="h-4 w-4 mr-2" />
-            Ver meu perfil público
-          </Button>
+          )}
         </div>
       </div>
     );
