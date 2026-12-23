@@ -60,8 +60,35 @@ function Harness() {
   );
 }
 
+vi.mock("@/data/knownLocations", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/data/knownLocations")>();
+  return {
+    ...original,
+    useKnownLocations: () => ({
+      data: [{ id: "praia", name: "Praia da Guanabara", neighborhood: "Freguesia", latitude: null, longitude: null }],
+      isError: false,
+    }),
+  };
+});
+
 describe("LocationStep autocomplete", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("preenche e protege o bairro do dicionário até o nome do local mudar", () => {
+    render(<Harness />);
+    const name = screen.getByLabelText("Local autocomplete");
+    fireEvent.change(name, { target: { value: "  PRAIA   DA GUANABARA  " } });
+
+    const neighborhood = screen.getByLabelText("Bairro do local");
+    expect(neighborhood).toHaveValue("Freguesia");
+    expect(neighborhood).toHaveAttribute("readonly");
+    expect(screen.getByText(/Bairro preenchido pelo dicionário/)).toBeVisible();
+    expect(JSON.parse(screen.getByTestId("location-values").textContent || "{}").addressNeighborhood).toBe("Freguesia");
+
+    fireEvent.change(name, { target: { value: "Outro local" } });
+    expect(screen.getByPlaceholderText("Ex.: Jardim Guanabara")).not.toHaveAttribute("readonly");
+    expect(JSON.parse(screen.getByTestId("location-values").textContent || "{}").addressNeighborhood).toBe("");
+  });
 
   it("preenche o local e preserva os valores ao avançar e voltar", () => {
     render(<Harness />);

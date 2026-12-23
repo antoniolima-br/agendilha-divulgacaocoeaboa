@@ -14,6 +14,29 @@ export type Database = {
   }
   public: {
     Tables: {
+      known_event_locations: {
+        Row: {
+          id: string
+          name: string
+          neighborhood: string
+          latitude: number | null
+          longitude: number | null
+        }
+        Insert: {
+          id?: string
+          name: string
+          neighborhood: string
+          latitude?: number | null
+          longitude?: number | null
+        }
+        Update: {
+          name?: string
+          neighborhood?: string
+          latitude?: number | null
+          longitude?: number | null
+        }
+        Relationships: []
+      }
       ad_plans: {
         Row: {
           benefits: string[]
@@ -2731,6 +2754,7 @@ export type Database = {
       }
       can_create_events: { Args: { _user_id: string }; Returns: boolean }
       can_manage_divulgadores: { Args: { p_user: string }; Returns: boolean }
+      can_manage_known_event_locations: { Args: never; Returns: boolean }
       decide_divulgador_request: {
         Args: { p_request: string; p_status: string; p_notes?: string }
         Returns: undefined

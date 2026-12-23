@@ -9,7 +9,8 @@ import {
   type EstabelecimentoSuggestion,
 } from "@/components/estabelecimentos/EstabelecimentoAutocomplete";
 import { NovoEstabelecimentoDialog } from "@/components/estabelecimentos/NovoEstabelecimentoDialog";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { matchKnownLocation, useKnownLocations } from "@/data/knownLocations";
 import { Badge } from "@/components/ui/badge";
 import { AutofillIssues } from "../AutofillIssues";
 import { checkLocationAutofill, formatCep, cepDigits, validateCep } from "@/lib/autofillValidation";
@@ -41,6 +42,22 @@ export function LocationStep({ form }: { form: UseFormReturn<any> }) {
     "locationContact",
     "locationType",
   ]);
+  const dictionary = useKnownLocations();
+  const knownLocation = matchKnownLocation(dictionary.data, watched[0]);
+  const lastKnownNeighborhood = useRef<string>();
+
+  useEffect(() => {
+    const current = form.getValues("addressNeighborhood");
+    if (knownLocation) {
+      if (current !== knownLocation.neighborhood) {
+        form.setValue("addressNeighborhood", knownLocation.neighborhood, { shouldValidate: true });
+      }
+    } else if (lastKnownNeighborhood.current && current === lastKnownNeighborhood.current) {
+      form.setValue("addressNeighborhood", "", { shouldValidate: true });
+    }
+    lastKnownNeighborhood.current = knownLocation?.neighborhood;
+  }, [form, knownLocation, watched[2]]);
+
   const issues = checkLocationAutofill({
     locationName: watched[0],
     localTipo: watched[1],
@@ -61,7 +78,8 @@ export function LocationStep({ form }: { form: UseFormReturn<any> }) {
       if (data?.erro) return;
       const endereco = [data.logradouro, data.bairro].filter(Boolean).join(", ");
       if (endereco) form.setValue("eventAddress", endereco, { shouldValidate: true });
-      if (data.bairro) form.setValue("addressNeighborhood", data.bairro, { shouldValidate: true });
+      const currentKnown = matchKnownLocation(dictionary.data, form.getValues("locationName"));
+      if (data.bairro && !currentKnown) form.setValue("addressNeighborhood", data.bairro, { shouldValidate: true });
       if (data.localidade) form.setValue("addressCity", data.localidade);
       if (data.uf) form.setValue("addressState", data.uf);
 
@@ -86,7 +104,10 @@ export function LocationStep({ form }: { form: UseFormReturn<any> }) {
     form.setValue("estabelecimentoId", s.id);
     const enderecoCompleto = [s.endereco, s.numero, s.bairro].filter(Boolean).join(", ");
     if (enderecoCompleto) form.setValue("eventAddress", enderecoCompleto, { shouldValidate: true });
-    if (s.bairro) form.setValue("addressNeighborhood", s.bairro, { shouldValidate: true });
+    const known = matchKnownLocation(dictionary.data, s.nome);
+    if (known || s.bairro) {
+      form.setValue("addressNeighborhood", known?.neighborhood ?? s.bairro, { shouldValidate: true });
+    }
     if (s.tipo) {
       form.setValue("localTipo", s.tipo, { shouldValidate: true });
       form.setValue(
@@ -238,17 +259,27 @@ export function LocationStep({ form }: { form: UseFormReturn<any> }) {
           <FormItem>
             <FormLabel>Bairro do local</FormLabel>
             <FormControl>
-              <SuggestInput
-                placeholder="Ex.: Jardim Guanabara"
-                className="h-12"
-                suggestFrom="estabelecimentos_public"
-                suggestColumn="bairro"
-                {...field}
-                value={field.value ?? ""}
-                name="address-level3"
-                autoComplete="address-level3"
-              />
+              {knownLocation ? (
+                <Input className="h-12" value={knownLocation.neighborhood} readOnly aria-describedby="known-location-notice" />
+              ) : (
+                <SuggestInput
+                  placeholder="Ex.: Jardim Guanabara"
+                  className="h-12"
+                  suggestFrom="estabelecimentos_public"
+                  suggestColumn="bairro"
+                  {...field}
+                  value={field.value ?? ""}
+                  name="address-level3"
+                  autoComplete="address-level3"
+                />
+              )}
             </FormControl>
+            <div aria-live="polite">
+              {knownLocation && <p id="known-location-notice" className="text-sm text-muted-foreground">
+                Bairro preenchido pelo dicionário para {knownLocation.name}. Se o evento for em outro local, altere o nome acima. Se o bairro do dicionário estiver incorreto, avise a Administração ou o Comercial.
+              </p>}
+              {dictionary.isError && !knownLocation && <p className="text-sm text-muted-foreground">Não foi possível consultar o dicionário agora. Confira o bairro antes de continuar.</p>}
+            </div>
             <FormMessage />
           </FormItem>
         )}

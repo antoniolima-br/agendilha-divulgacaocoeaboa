@@ -28,6 +28,7 @@ import { validateBrazilianMobile, formatPhoneDisplay } from "@/lib/whatsapp";
 import { generateFallbackFlyer } from "@/lib/generateFallbackFlyer";
 import { emitEntityCreated } from "@/lib/entityEvents";
 import { usePromotorProfile, useUpsertPromotorProfile } from "@/data/usePromotorProfile";
+import { matchKnownLocation, useKnownLocations } from "@/data/knownLocations";
 import { measureFlowOperation, startFlowMeasure } from "@/lib/flow-performance";
 import { cn } from "@/lib/utils";
 
@@ -185,6 +186,7 @@ export default function SubmissionForm() {
   const navigate = useNavigate();
   const { addSubmission } = useSubmissions();
   const { user } = useAuth();
+  const { data: knownLocations } = useKnownLocations(!!user?.id);
   const { isCollaborator, isPromoter } = usePermissions();
   const { profile, loaded } = useProfile();
   const { data: promotorProfile, isLoading: promotorLoading } = usePromotorProfile(user?.id);
@@ -500,6 +502,8 @@ export default function SubmissionForm() {
         }
       }
 
+      const knownLocation = matchKnownLocation(knownLocations, values.locationName);
+
       // Map camelCase form fields → snake_case DB columns
       const payload: any = {
         company_name: clean(values.companyName) || clean(values.nickName) || clean(profile?.responsible_name) || null,
@@ -513,7 +517,8 @@ export default function SubmissionForm() {
         location: clean(values.locationName),
         address_street: clean(values.addressStreet),
         address_number: clean(values.addressNumber),
-        address_neighborhood: clean(values.addressNeighborhood),
+        address_neighborhood: knownLocation?.neighborhood ?? clean(values.addressNeighborhood),
+        ...(knownLocation ? { latitude: knownLocation.latitude, longitude: knownLocation.longitude } : {}),
         address_city: clean(values.addressCity),
         address_state: clean(values.addressState),
         address_zip: clean(values.addressZip),
@@ -610,7 +615,7 @@ export default function SubmissionForm() {
       // Cria Local/Estabelecimento e Atrativo quando o usuário digitou nomes novos,
       // pra que apareçam no autocomplete em divulgações futuras (após aprovação).
       try {
-        if (!selectedEstabId && user?.id && clean(values.locationName)) {
+        if (!knownLocation && !selectedEstabId && user?.id && clean(values.locationName)) {
           const { data: novoLocal } = await supabaseClient
             .from("estabelecimentos")
             .insert({

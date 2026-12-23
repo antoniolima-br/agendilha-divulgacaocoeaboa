@@ -51,6 +51,7 @@ import {
 import { AdminEventsToolbar } from "@/components/events-admin/AdminEventsToolbar";
 import { AdminEventsKpis } from "@/components/events-admin/AdminEventsKpis";
 import { AdminEventsFilters } from "@/components/events-admin/AdminEventsFilters";
+import { KnownLocationsManager } from "@/components/events-admin/KnownLocationsManager";
 
 
 export default function AdminEvents() {
@@ -323,7 +324,7 @@ function AdminEventsInner() {
            onRefresh={() => fetchAll()}
            onExportPdf={(list) => exportBulkEventsPdf(list)}
          />
-
+         <div className="mb-4 flex justify-end"><KnownLocationsManager /></div>
 
          <AdminEventsKpis kpis={kpis} onSelectStatus={setStatusFilter} />
 

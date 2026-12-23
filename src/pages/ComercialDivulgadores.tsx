@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Navigate } from "react-router-dom";
 import { DivulgadorRequestsPanel } from "@/components/admin/DivulgadorRequestsPanel";
+import { KnownLocationsManager } from "@/components/events-admin/KnownLocationsManager";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { LoadingState } from "@/components/ui/LoadingState";
@@ -72,6 +73,7 @@ export default function ComercialDivulgadores() {
   return (
     <PageContainer className="space-y-6" maxWidth="5xl">
       <SectionHeader title="Gestão de Divulgadores" subtitle="Comercial · Analise os pedidos, gerencie os cadastros e acompanhe os planos." />
+      <div className="flex justify-end"><KnownLocationsManager /></div>
       <DivulgadorRequestsPanel key={user?.id} />
       <section className="space-y-4 rounded-2xl border p-4 sm:p-5">
         <h2 className="font-bold">Divulgadores cadastrados</h2>
