@@ -2720,6 +2720,7 @@ export type Database = {
     }
     Functions: {
       _cpf_hash: { Args: { _cpf: string }; Returns: string }
+      get_my_account_display_role: { Args: never; Returns: string | null }
       admin_pin_status: {
         Args: never
         Returns: {

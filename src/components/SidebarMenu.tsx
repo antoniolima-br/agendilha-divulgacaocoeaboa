@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUserBadge } from "@/hooks/useUserBadge";
+import { useAccountRoleLabel } from "@/hooks/useAccountRoleLabel";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSubmissions } from "@/contexts/SubmissionContext";
 import { useAppPermissions, useDivulgadorManagementAccess } from "@/hooks/useAppPermissions";
@@ -34,6 +35,7 @@ export function SidebarMenu({ onClose }: Props) {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
   const { name, initials, loaded: badgeLoaded } = useUserBadge();
+  const roleLabel = useAccountRoleLabel();
   const { isMaster, isSenior, isAdmin, isPromoter } = useAppPermissions();
   const { savedCount } = useSubmissions();
   const [openSubmenus, setOpenSubmenus] = useState<Record<string, boolean>>({});
@@ -51,14 +53,6 @@ export function SidebarMenu({ onClose }: Props) {
   };
 
   const currentRole = getCurrentRole();
-
-  const roleLabels: Record<Role, string> = {
-    public_guest: "Visitante",
-    public_registered: "Usuário",
-    promoter: "Divulgador",
-    admin: "Administrador",
-    master: "Admin Master"
-  };
 
   const { data: canModerateAds } = useAdModerationAccess();
   const { isDivulgador } = useDivulgadorStatus();
@@ -127,11 +121,9 @@ export function SidebarMenu({ onClose }: Props) {
               <div className="font-display text-sm font-bold text-foreground truncate tracking-tight">
                 {user ? (badgeLoaded ? name : "Carregando...") : "Visitante"}
               </div>
-              <div className="mt-1">
-                <Badge variant="outline" className="px-2 py-0.5 text-[10px] font-black uppercase tracking-widest bg-muted/50 text-muted-foreground border-border/50">
-                  {isSenior ? "Administrador Sênior" : roleLabels[currentRole]}
-                </Badge>
-              </div>
+              {user && roleLabel && (
+                <p className="mt-0.5 text-[11px] font-normal leading-tight text-muted-foreground">{roleLabel}</p>
+              )}
             </div>
           </div>
         </div>

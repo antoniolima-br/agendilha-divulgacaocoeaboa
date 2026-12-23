@@ -11,6 +11,7 @@ import { AppRoutes } from '@/App';
 vi.mock('@/contexts/AuthContext');
 vi.mock('@/hooks/useAppPermissions');
 vi.mock('@/hooks/useUserBadge');
+vi.mock('@/hooks/useAccountRoleLabel', () => ({ useAccountRoleLabel: () => null }));
 vi.mock('@/data/useDivulgadorStatus', () => ({
   useDivulgadorStatus: () => ({ loading: false, isAdmin: false, isDivulgador: false, profile: null, request: null, refresh: vi.fn() }),
 }));

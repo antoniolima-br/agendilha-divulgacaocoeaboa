@@ -34,6 +34,7 @@ import { useSubmissions } from "@/contexts/SubmissionContext";
 import { useProfile } from "@/hooks/useProfile";
 import { useAppPermissions } from "@/hooks/useAppPermissions";
 import { useUserBadge } from "@/hooks/useUserBadge";
+import { useAccountRoleLabel } from "@/hooks/useAccountRoleLabel";
  import { Badge } from "@/components/ui/badge";
   import { HeaderUserMenu } from "@/components/HeaderUserMenu";
  import { SidebarMenu } from "@/components/SidebarMenu";
@@ -85,44 +86,6 @@ function useCurrentDate() {
   });
 }
 
-function RoleBadge({
-  status,
-  isAdmin,
-  perms,
-}: {
-   status: "master" | "admin" | "collaborator" | "artist" | "user" | null;
-  isAdmin: boolean;
-  perms: { loaded: boolean; canApprove: boolean; isCollaborator: boolean };
-}) {
-  if (status === "master") {
-    return (
-      <Badge
-        variant="outline"
-        className="text-xs gap-1 border-secondary text-secondary bg-secondary/10 font-semibold shadow-sm"
-      >
-        <Crown className="h-3 w-3" strokeWidth={2.5} />
-        Admin Master
-      </Badge>
-    );
-  }
-  if (isAdmin) {
-    return (
-      <Badge variant="outline" className="text-xs gap-1 text-accent border-accent">
-        <Shield className="h-3 w-3" strokeWidth={2.5} />
-        Admin
-      </Badge>
-    );
-  }
-  if (perms.loaded && perms.isCollaborator) {
-    return (
-      <Badge variant="outline" className="text-xs text-muted-foreground border-muted-foreground">
-        Colaborador
-      </Badge>
-    );
-  }
-  return null;
-}
-
 export default function Header({ onMobileMenuToggle }: { onMobileMenuToggle?: () => void }) {
   const { savedCount } = useSubmissions();
   const [favoritesCount, setFavoritesCount] = useState(0);
@@ -162,6 +125,7 @@ export default function Header({ onMobileMenuToggle }: { onMobileMenuToggle?: ()
     navigate("/enviar-evento");
   };
   const { status, name: badgeName } = useUserBadge();
+  const roleLabel = useAccountRoleLabel();
   const isMaster = status === "master";
   const navigate = useNavigate();
   const currentDate = useCurrentDate();
@@ -176,7 +140,6 @@ export default function Header({ onMobileMenuToggle }: { onMobileMenuToggle?: ()
    const isHome = pathname === "/" || pathname === "/lp" || pathname === "/landing";
    const isAgenda = pathname === "/agenda";
    const isSubmit = pathname === "/enviar-evento";
-   const isAdminArea = pathname.startsWith("/admin") || pathname.startsWith("/master") || pathname === "/ranking";
  
    // Home / Landing - Transparent floating style
    const [scrolled, setScrolled] = useState(false);
@@ -350,10 +313,8 @@ export default function Header({ onMobileMenuToggle }: { onMobileMenuToggle?: ()
                 </div>
               </Link>
 
-              {/* Desktop-only inline date + role */}
               <div className="hidden md:flex flex-col ml-3">
                 <span className="text-[10px] text-muted-foreground capitalize leading-none mb-1">{currentDate}</span>
-                {isAdminArea && <RoleBadge status={status} isAdmin={isAdmin} perms={perms} />}
               </div>
             </div>
 
@@ -367,13 +328,6 @@ export default function Header({ onMobileMenuToggle }: { onMobileMenuToggle?: ()
             // Use centralized name resolution from useUserBadge (profile → company → collaborator → metadata → email/phone)
             const fullName = badgeName && badgeName !== "Usuário" ? badgeName : "Divulgador";
             const firstName = fullName.split(" ")[0];
-            const roleLabel = isMaster
-              ? "Admin Master"
-              : isAdmin
-              ? "Admin"
-              : perms.isCollaborator
-              ? "Divulgador"
-              : "Usuário";
 
             // Role-aware icon for the trigger
             const RoleIcon = isMaster ? Crown : isAdmin ? Shield : UserCog;
@@ -430,23 +384,28 @@ export default function Header({ onMobileMenuToggle }: { onMobileMenuToggle?: ()
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-8 px-2 gap-1.5 text-xs sm:text-sm font-semibold text-primary hover:bg-primary/10 hover:text-primary"
-                    aria-label={`Menu do ${roleLabel}`}
+                    className="h-auto min-h-8 flex-col gap-0.5 whitespace-normal px-2 py-1 text-xs sm:text-sm font-semibold text-primary hover:bg-primary/10 hover:text-primary"
+                    aria-label={`Menu da conta de ${fullName}${roleLabel ? `: ${roleLabel}` : ""}`}
                   >
-                    <div className="relative">
-                      <Avatar className={`h-6 w-6 ${isMaster ? "ring-2 ring-secondary ring-offset-1 ring-offset-background" : isAdmin ? "ring-2 ring-accent ring-offset-1 ring-offset-background" : ""}`}>
-                        <AvatarFallback className="bg-gradient-to-br from-primary to-accent text-[10px] font-semibold text-primary-foreground">
-                          {getInitials(fullName)}
-                        </AvatarFallback>
-                      </Avatar>
-                      <RoleIcon
-                        className={`absolute -top-1.5 -right-1.5 h-3.5 w-3.5 ${roleAccent} ${isMaster ? "fill-secondary" : ""} drop-shadow-sm`}
-                        strokeWidth={2}
-                        aria-label={roleLabel}
-                      />
+                    <div className="flex items-center gap-1.5">
+                      <div className="relative shrink-0">
+                        <Avatar className={`h-6 w-6 ${isMaster ? "ring-2 ring-secondary ring-offset-1 ring-offset-background" : isAdmin ? "ring-2 ring-accent ring-offset-1 ring-offset-background" : ""}`}>
+                          <AvatarFallback className="bg-gradient-to-br from-primary to-accent text-[10px] font-semibold text-primary-foreground">
+                            {getInitials(fullName)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <RoleIcon
+                          className={`absolute -top-1.5 -right-1.5 h-3.5 w-3.5 ${roleAccent} ${isMaster ? "fill-secondary" : ""} drop-shadow-sm`}
+                          strokeWidth={2}
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <span className="hidden min-[420px]:inline truncate max-w-[80px] sm:max-w-[120px]">{firstName}</span>
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" />
                     </div>
-                    <span className="hidden min-[420px]:inline truncate max-w-[80px] sm:max-w-[120px]">{firstName}</span>
-                    <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                    {roleLabel && (
+                      <span className="max-w-[90px] text-center text-[11px] font-normal leading-tight text-muted-foreground sm:max-w-none">{roleLabel}</span>
+                    )}
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
@@ -455,9 +414,9 @@ export default function Header({ onMobileMenuToggle }: { onMobileMenuToggle?: ()
                       <span className="font-semibold text-foreground truncate">{fullName}</span>
                       {isMaster && <Crown className="h-3.5 w-3.5 text-secondary fill-secondary shrink-0" strokeWidth={2} />}
                     </div>
-                    <div className={`font-normal text-[11px] mt-0.5 ${isMaster ? "text-secondary font-semibold" : "text-muted-foreground"}`}>
-                      {roleLabel}
-                    </div>
+                    {roleLabel && (
+                      <div className="mt-0.5 text-[11px] font-normal leading-tight text-muted-foreground">{roleLabel}</div>
+                    )}
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
 
@@ -533,14 +492,11 @@ export default function Header({ onMobileMenuToggle }: { onMobileMenuToggle?: ()
           })()}
           </div>
 
-          {/* Row 2 (mobile only): date + role + secondary actions */}
+          {/* Row 2 (mobile only): date + secondary actions */}
           {user && !isAgenda && (
             <div className="md:hidden flex items-center justify-between gap-2 pb-2.5 pt-0.5">
               <div className="flex flex-col min-w-0">
                 <span className="text-[10px] text-muted-foreground capitalize leading-tight truncate">{currentDate}</span>
-                {isAdminArea && (
-                  <div className="mt-1"><RoleBadge status={status} isAdmin={isAdmin} perms={perms} /></div>
-                )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <SubmissionsPanel>

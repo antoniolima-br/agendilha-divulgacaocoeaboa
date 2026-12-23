@@ -7,10 +7,13 @@ import * as useAppPermissionsModule from "@/hooks/useAppPermissions";
 import * as routeConfig from "@/routes/config";
 import { useAdModerationAccess } from "@/data/useAds";
 
-const { financeAccess, divulgadorStatus } = vi.hoisted(() => ({
+const { financeAccess, divulgadorStatus, accountRoleLabel, authUser } = vi.hoisted(() => ({
   financeAccess: vi.fn(() => ({ data: false, isError: false })),
   divulgadorStatus: vi.fn(() => ({ isDivulgador: false })),
+  accountRoleLabel: vi.fn<() => string | null>(() => null),
+  authUser: vi.fn<() => { id: string; email: string } | null>(() => ({ id: "123", email: "test@example.com" })),
 }));
+vi.mock("@/hooks/useAccountRoleLabel", () => ({ useAccountRoleLabel: accountRoleLabel }));
 vi.mock("@/data/useCreditAccount", () => ({ useFinanceCreditAccess: financeAccess }));
 vi.mock("@/data/useAds", () => ({ useAdModerationAccess: vi.fn() }));
 vi.mock("@/data/marketingDispatch", () => ({ useMarketingAccess: () => ({ data: false }) }));
@@ -28,7 +31,7 @@ vi.mock("@/hooks/useAppPermissions", () => ({
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
-    user: { id: "123", email: "test@example.com" },
+    user: authUser(),
     signOut: vi.fn(),
   }),
 }));
@@ -47,19 +50,21 @@ const renderSidebar = () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <SidebarMenu />
-      </BrowserRouter>
-    </QueryClientProvider>
-  );
+  return render(<SidebarMenu />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>{children}</BrowserRouter>
+      </QueryClientProvider>
+    ),
+  });
 };
 
 describe("SidebarMenu", () => {
   beforeEach(() => {
     cleanup();
     vi.clearAllMocks();
+    authUser.mockReturnValue({ id: "123", email: "test@example.com" });
+    accountRoleLabel.mockReturnValue(null);
     financeAccess.mockReturnValue({ data: false, isError: false });
     divulgadorStatus.mockReturnValue({ isDivulgador: false });
     vi.mocked(useAdModerationAccess).mockReturnValue({ data: false, isPending: false });
@@ -87,7 +92,7 @@ describe("SidebarMenu", () => {
     renderSidebar();
     expect(screen.getByText("AgendIlha")).toBeDefined();
     expect(screen.getByText("Test User")).toBeDefined();
-    expect(screen.getByText("Usuário")).toBeDefined();
+    expect(screen.queryByText("Usuário", { exact: true })).not.toBeInTheDocument();
     
     // Um usuário comum vê a área pública, mas não os links de operação.
     expect(screen.getByRole("button", { name: "Anúncios e Destaques" })).toBeInTheDocument();
@@ -119,8 +124,32 @@ describe("SidebarMenu", () => {
       loaded: true
     } as any);
     
+    accountRoleLabel.mockReturnValue("Master");
     renderSidebar();
-    expect(screen.getByText("Admin Master")).toBeDefined();
+    expect(screen.getByText("Test User").nextElementSibling).toHaveTextContent("Master");
+  });
+
+  it("keeps the name when the account role changes", () => {
+    vi.mocked(useAppPermissionsModule.useAppPermissions).mockReturnValue({
+      isMaster: false, isAdmin: true, isPromoter: false,
+    } as ReturnType<typeof useAppPermissionsModule.useAppPermissions>);
+    accountRoleLabel.mockReturnValue("Administrador sênior");
+    const { rerender } = renderSidebar();
+    expect(screen.getByText("Test User").nextElementSibling).toHaveTextContent("Administrador sênior");
+    accountRoleLabel.mockReturnValue("Curadoria");
+    rerender(<SidebarMenu />);
+    expect(screen.getByText("Test User").nextElementSibling).toHaveTextContent("Curadoria");
+    expect(screen.queryByText("Administrador sênior")).not.toBeInTheDocument();
+  });
+
+  it("shows no role for a visitor without an account", () => {
+    vi.mocked(useAppPermissionsModule.useAppPermissions).mockReturnValue({
+      isMaster: false, isAdmin: false, isPromoter: false,
+    } as ReturnType<typeof useAppPermissionsModule.useAppPermissions>);
+    authUser.mockReturnValue(null);
+    accountRoleLabel.mockReturnValue("Master");
+    renderSidebar();
+    expect(screen.getByText("Visitante").nextElementSibling).toBeNull();
   });
 
   it.each([

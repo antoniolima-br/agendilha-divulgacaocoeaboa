@@ -1,8 +1,9 @@
 import { Link, useNavigate } from "react-router-dom";
-import { LogOut, User as UserIcon, Settings, Shield, Crown, KeyRound, ListChecks } from "lucide-react";
+import { LogOut, User as UserIcon, Settings, Crown, KeyRound, ListChecks } from "lucide-react";
  import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUserBadge } from "@/hooks/useUserBadge";
+import { useAccountRoleLabel } from "@/hooks/useAccountRoleLabel";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,23 +14,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 
-const statusIcon = {
-  master: Crown,
-  admin: Shield,
-  collaborator: UserIcon,
-  user: UserIcon,
-} as const;
-
-const statusStyles = {
-  master:
-    "bg-secondary/15 text-secondary border-secondary/30",
-  admin:
-    "bg-primary/10 text-primary border-primary/25",
-  collaborator:
-    "bg-foreground/[0.06] text-foreground/75 border-foreground/15",
-  user: "bg-muted text-muted-foreground border-border",
-} as const;
-
 interface Props {
    variant?: "desktop" | "mobile";
    onNavigate?: () => void;
@@ -38,7 +22,8 @@ interface Props {
 
  export function HeaderUserMenu({ variant = "desktop", onNavigate, hideContext }: Props) {
   const { user, signOut } = useAuth();
-  const { name, initials, status, label, loaded } = useUserBadge();
+  const { name, initials, status, loaded } = useUserBadge();
+  const roleLabel = useAccountRoleLabel();
   const navigate = useNavigate();
 
    const { pathname } = window.location;
@@ -76,10 +61,6 @@ interface Props {
      );
    }
 
-  const Icon = status ? statusIcon[status] : UserIcon;
-  const badgeStyle = status ? statusStyles[status] : statusStyles.user;
-  const showStatusBadge = !!status;
-
   const handleLogout = async () => {
     await signOut();
     onNavigate?.();
@@ -97,13 +78,8 @@ interface Props {
             <div className="font-display text-sm font-medium text-foreground truncate">
               {loaded ? name : "Carregando..."}
             </div>
-            {showStatusBadge && (
-              <div
-                className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[9px] tracking-wider uppercase ${badgeStyle}`}
-              >
-                <Icon className="h-2.5 w-2.5" strokeWidth={2} />
-                {label}
-              </div>
+            {roleLabel && (
+              <p className="mt-0.5 text-[11px] font-normal leading-tight text-muted-foreground">{roleLabel}</p>
             )}
           </div>
         </div>
@@ -128,25 +104,20 @@ interface Props {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 rounded-full hover:bg-white/50 transition-colors group">
-          <div className="h-8 w-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-display text-xs font-medium">
-            {initials}
+        <button aria-label={roleLabel ? `Menu da conta: ${roleLabel}` : "Menu da conta"} className="flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl hover:bg-white/50 transition-colors">
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 shrink-0 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-display text-xs font-medium">
+              {initials}
+            </div>
+            {!hideContext && (
+              <span className="font-display text-[13px] font-medium text-foreground max-w-[140px] truncate">
+                {loaded ? name.split(" ")[0] : "..."}
+              </span>
+            )}
           </div>
-           {!hideContext && (
-             <div className="flex flex-col items-start leading-tight">
-               <span className="font-display text-[13px] font-medium text-foreground max-w-[140px] truncate">
-                 {loaded ? name.split(" ")[0] : "..."}
-               </span>
-               {showStatusBadge && (
-                 <span
-                   className={`mt-0.5 hidden sm:inline-flex items-center gap-1 px-1.5 py-0 rounded-full border font-mono text-[8px] tracking-wider uppercase ${badgeStyle}`}
-                 >
-                   <Icon className="h-2 w-2" strokeWidth={2.5} />
-                   {label}
-                 </span>
-               )}
-             </div>
-           )}
+          {roleLabel && (
+            <span className="max-w-[90px] text-center text-[11px] font-normal leading-tight text-muted-foreground sm:max-w-none">{roleLabel}</span>
+          )}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64 rounded-2xl glass border-white/40 shadow-elevated p-2">
@@ -157,13 +128,8 @@ interface Props {
             </div>
             <div className="flex-1 min-w-0">
               <div className="font-display text-sm font-medium text-foreground truncate">{name}</div>
-              {status && (
-                <div
-                  className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[9px] tracking-wider uppercase ${badgeStyle}`}
-                >
-                  <Icon className="h-2.5 w-2.5" strokeWidth={2} />
-                  {label}
-                </div>
+              {roleLabel && (
+                <p className="mt-0.5 text-[11px] font-normal leading-tight text-muted-foreground">{roleLabel}</p>
               )}
             </div>
           </div>
