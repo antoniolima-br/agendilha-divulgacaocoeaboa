@@ -58,11 +58,11 @@ export function MobileTabBar({ onMenuClick }: Props) {
           <button
             type="button"
             onClick={onMenuClick}
-            aria-label="Abrir menu"
+            aria-label="Mais opções"
             className="flex h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-muted-foreground transition-colors active:text-primary"
           >
             <Menu className="h-5 w-5 shrink-0" />
-            <span className="w-full truncate text-center text-[10px] font-semibold leading-none">Menu</span>
+            <span className="w-full truncate text-center text-[10px] font-semibold leading-none">Mais</span>
           </button>
         </li>
       </ul>

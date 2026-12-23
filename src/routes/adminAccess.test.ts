@@ -12,7 +12,8 @@ describe("classificação das rotas administrativas", () => {
     expect(adminAreaForPath(ROUTES.MARKETING_DISPATCH)).toBe("marketing");
   });
 
-  it("distingue gestão e auditoria das configurações exclusivas do Master", () => {
+  it("distingue a Central de Usuários e a auditoria das configurações exclusivas do Master", () => {
+    expect(adminAreaForPath(ROUTES.ADMIN_USERS)).toBe("usuarios");
     expect(adminAreaForPath(ROUTES.ADMIN_AUDIT)).toBe("governanca");
     expect(adminAreaForPath(ROUTES.MASTER_LOGS)).toBe("governanca");
     expect(adminAreaForPath(ROUTES.MASTER_DASHBOARD)).toBe("governanca");

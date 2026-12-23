@@ -224,13 +224,6 @@ export const sidebarConfig: SidebarSection[] = [
         roles: ["admin", "master"]
       },
       {
-        id: "configuracoes_admin",
-        label: "Configurações técnicas",
-        path: ROUTES.ADMIN_CONFIGURACOES,
-        icon: Settings2,
-        roles: ["master"]
-      },
-      {
         id: "collaborators_admin",
         label: "Permissões de colaboradores",
         path: ROUTES.ADMIN_COLLABORATORS,
@@ -250,14 +243,17 @@ export const sidebarConfig: SidebarSection[] = [
         path: ROUTES.ADMIN_ESTABELECIMENTOS,
         icon: Building2,
         roles: ["admin", "master"]
-      },
-      {
-        id: "divulgadores_admin",
-        label: "Gestão de Usuários",
-        path: ROUTES.ADMIN_USERS,
-        icon: Users,
-        roles: ["master"]
       }
+    ]
+  },
+  {
+    id: "administracao",
+    title: "Administração",
+    roles: ["admin", "master"],
+    items: [
+      { id: "central_usuarios", label: "Central de Usuários", path: ROUTES.ADMIN_USERS, icon: Users, roles: ["admin", "master"] },
+      { id: "audit_logs", label: "Logs de Auditoria", path: ROUTES.ADMIN_AUDIT, icon: History, roles: ["master"] },
+      { id: "configuracoes_admin", label: "Configurações técnicas", path: ROUTES.ADMIN_CONFIGURACOES, icon: Settings2, roles: ["master"] }
     ]
   },
   {
@@ -277,18 +273,7 @@ export const sidebarConfig: SidebarSection[] = [
         label: "Painel Master", 
         path: ROUTES.MASTER_DASHBOARD, 
         icon: Crown, 
-        roles: ["master"],
-        children: [
-          { id: "master_overview", label: "Visão Geral", path: ROUTES.MASTER_DASHBOARD, icon: Eye, roles: ["master"] },
-          { id: "audit_logs", label: "Logs de Auditoria", path: ROUTES.MASTER_LOGS, icon: History, roles: ["master"] }
-        ]
-      },
-      { 
-        id: "manage_users", 
-        label: "Gerenciar Usuários", 
-        path: ROUTES.MASTER_USUARIOS, 
-        icon: Users, 
-        roles: ["master"] 
+        roles: ["master"]
       }
     ]
   },

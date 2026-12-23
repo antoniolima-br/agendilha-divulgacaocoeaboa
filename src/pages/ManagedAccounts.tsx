@@ -1,16 +1,20 @@
-import { useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate } from "react-router-dom";
+import { Download, Search, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
+import { useAdminAreaAccess } from "@/hooks/useAdminAreaAccess";
 import { supabase } from "@/integrations/supabase/client";
-import { callEdge } from "@/lib/edge";
+import { exportRowsToCsv } from "@/lib/csv";
 import { getErrorMessage } from "@/lib/error-handler";
 import { ROUTES } from "@/routes/config";
 import { CreateUserDialog } from "@/components/admin/users/CreateUserDialog";
-import { assignableProfiles, managedProfiles } from "@/components/admin/users/managedProfiles";
-import type { UserWithRole } from "@/components/admin/users/types";
+import { AccountActionDialog, AccountHistoryDialog } from "@/components/admin/users/CentralAccountDialogs";
+import { accountName, accountProfile, accountStatuses, accountSubprofile, accountTabs, bulkLabels, canBulkChange, canChangeAccount, formatAccountDate, inAccountTab, normalizeAccountSearch, type Account, type AccountAction, type AccountTab, type BulkAction } from "@/components/admin/users/centralAccounts";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,25 +22,24 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-type Action = "edit" | "assign_role" | "deactivate" | "reactivate" | "archive";
-const status = { pending: "Pendente", active: "Ativo", suspended: "Suspenso", inactive: "Inativo", archived: "Inativo · removido" };
-type Account = Omit<UserWithRole, "access_state" | "email"> & {
-  email: string | null;
-  access_state?: keyof typeof status;
-  last_sign_in_at?: string | null;
-};
-const labels: Record<Action, string> = { edit: "Editar", assign_role: "Alterar perfil", deactivate: "Desativar", reactivate: "Reativar", archive: "Remover" };
 const pageSize = 20;
-function profile(account: Account) {
-  const roles = account.system_roles ?? [];
-  return managedProfiles.find(({ value }) => roles.includes(value))?.label ?? "Sem perfil definido";
-}
+const columns = ["Nome", "Contato", "Perfil", "Subperfil", "Status", "Tags", "Origem", "Cadastro", "Último acesso"];
+const bulkActions: BulkAction[] = ["approve", "suspend", "vip_add", "vip_remove"];
+const safeCsv = (value: string) => /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(value) ? `'${value}` : value;
 
 export default function ManagedAccounts() {
   const { user, loading: authLoading } = useAuth();
+  const access = useAdminAreaAccess();
+  const allowed = !access.isError && (access.data?.includes("usuarios") ?? false);
+  const leadership = allowed && (access.data?.includes("governanca") ?? false);
+  const master = leadership && (access.data?.includes("tecnica") ?? false);
+  const curator = allowed && (access.data?.includes("curadoria") ?? false);
+  const actorId = user?.id ?? "";
+  const qc = useQueryClient();
   const accounts = useQuery({
-    queryKey: ["rbac-managed-users", user?.id], enabled: !!user && !authLoading, retry: false, gcTime: 0,
+    queryKey: ["rbac-managed-users", actorId], enabled: !!actorId && !authLoading && allowed, retry: false, gcTime: 0,
     queryFn: async () => {
       const { data, error } = await supabase.rpc("rbac_list_users");
       if (error) throw error;
@@ -44,98 +47,119 @@ export default function ManagedAccounts() {
       return data as unknown as Account[];
     },
   });
+  const [tab, setTab] = useState<AccountTab>("all");
   const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState({ status: "", profile: "", subprofile: "", source: "" });
   const [page, setPage] = useState(0);
-  const [selection, setSelection] = useState<{ account: Account; action: Action } | null>(null);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [neighborhood, setNeighborhood] = useState("");
-  const [role, setRole] = useState("");
-  const [confirming, setConfirming] = useState(false);
-  const [pending, setPending] = useState(false);
-  const isMaster = accounts.data?.some((a) => a.id === user?.id && a.is_master) ?? false;
-  const filtered = (accounts.data ?? []).filter((a) => `${a.responsible_name ?? ""} ${a.email ?? ""} ${profile(a)}`.toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR")));
-  const visiblePage = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
-  const reload = async () => { await accounts.refetch(); };
+  const [selected, setSelected] = useState<string[]>([]);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [action, setAction] = useState<{ account: Account; kind: AccountAction } | null>(null);
+  const [bulk, setBulk] = useState<BulkAction | null>(null);
+  const [busy, setBusy] = useState(false);
+  const all = accounts.data ?? [];
+  const query = normalizeAccountSearch(search);
+  const phoneQuery = /^[\d\s()+.-]+$/.test(query) ? query.replace(/\D/g, "") : "";
+  const filtered = all.filter((a) => inAccountTab(a, tab) &&
+    (!filters.status || (a.access_state === "archived" ? "inactive" : a.access_state) === filters.status) &&
+    (!filters.profile || accountProfile(a) === filters.profile) && (!filters.subprofile || accountSubprofile(a) === filters.subprofile) &&
+    (!filters.source || a.source === filters.source) && (
+      normalizeAccountSearch([a.responsible_name, a.email, a.phone, accountProfile(a), accountSubprofile(a)].join(" ")).includes(query) ||
+      (!!phoneQuery && (a.phone ?? "").replace(/\D/g, "").includes(phoneQuery))
+    ));
+  const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1);
+  const currentPage = Math.min(page, lastPage);
+  const rows = filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
+  const picked = filtered.filter((a) => selected.includes(a.id));
+  const detail = all.find((a) => a.id === detailId);
+  const canSelect = leadership || curator;
+  const activeMasters = all.filter((a) => a.is_master && a.access_state === "active").length;
+  const lastMaster = (a: Account) => a.is_master && a.access_state === "active" && activeMasters <= 1;
+  const allowedBulk = (a: Account, kind: BulkAction) => canBulkChange(a, kind, actorId, leadership, master, curator) && (kind !== "suspend" || !lastMaster(a));
+  const resetPage = () => { setPage(0); setSelected([]); };
+  const reload = async () => {
+    await qc.invalidateQueries({ queryKey: ["rbac-central-history", actorId] });
+    await accounts.refetch();
+  };
 
-  function open(account: Account, action: Action) {
-    setName(account.responsible_name ?? "");
-    setPhone(account.phone ?? "");
-    setNeighborhood(account.address_neighborhood ?? "");
-    setRole("");
-    setConfirming(false);
-    setSelection({ account, action });
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!selection || pending || (selection.action === "assign_role" && !role)) return;
-    if (selection.action === "assign_role" && !confirming) { setConfirming(true); return; }
-    setPending(true);
+  async function runBulk(kind: BulkAction) {
+    const targets = picked.filter((a) => allowedBulk(a, kind));
+    if (busy || !targets.length || targets.length > 100) return;
+    setBusy(true);
     try {
-      await callEdge("manage-senior-users", {
-        action: selection.action,
-        user_id: selection.account.id,
-        ...(selection.action === "assign_role" ? { role, confirmed: true } : {}),
-        ...(selection.action === "archive" ? { confirmed: true } : {}),
-        ...(selection.action === "edit" ? { responsible_name: name.trim(), ...(phone === (selection.account.phone ?? "") ? {} : { phone: phone.replace(/\D/g, "") }), address_neighborhood: neighborhood.trim() } : {}),
-      });
-      toast.success(selection.action === "archive" ? "Conta removida. O histórico foi preservado." : "Alteração registrada.");
-      setSelection(null);
-      await reload();
-    } catch (error) {
-      toast.error(getErrorMessage(error, "Não foi possível concluir a alteração."));
-    } finally { setPending(false); }
+      const { data, error } = await supabase.rpc("rbac_central_change", { p_ids: targets.map((a) => a.id), p_action: kind });
+      if (error) throw error;
+      toast.success(`Alteração registrada em ${data ?? 0} conta(s).`);
+      setBulk(null); setSelected([]); await reload();
+    } catch (error) { toast.error(getErrorMessage(error, "Não foi possível concluir a ação em massa.")); }
+    finally { setBusy(false); }
   }
 
-  if (authLoading || (user && accounts.isLoading)) return <LoadingState fullPage message="Verificando acesso…" />;
-  if (!user) return <Navigate to="/" replace />;
-  if (accounts.isError || !accounts.data) return <PageContainer><SectionHeader title={accounts.error && "code" in accounts.error && accounts.error.code === "42501" ? "Acesso negado" : "Lista indisponível"} subtitle="A gestão de usuários é exclusiva de Master e Sênior." /></PageContainer>;
+  async function exportAccounts() {
+    const targets = picked.length ? picked : filtered;
+    if (busy || !leadership || !targets.length) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc("rbac_central_export", { p_ids: targets.map((a) => a.id) });
+      if (error) throw error;
+      exportRowsToCsv("central-de-usuarios.csv", columns, targets.map((a) => [accountName(a), [a.email, a.phone].filter(Boolean).join(" / "), accountProfile(a), accountSubprofile(a), accountStatuses[a.access_state], a.vip ? "VIP" : "", a.source, formatAccountDate(a.created_at), formatAccountDate(a.last_sign_in_at)].map(safeCsv)));
+      toast.success("Exportação registrada.");
+      void qc.invalidateQueries({ queryKey: ["rbac-central-history", actorId] });
+    } catch (error) { toast.error(getErrorMessage(error, "Não foi possível exportar a lista.")); }
+    finally { setBusy(false); }
+  }
 
-  const activeMasters = accounts.data.filter((a) => a.is_master && a.access_state === "active").length;
-  return <PageContainer className="space-y-6" maxWidth="5xl">
-    <SectionHeader title="Gestão de Usuários" subtitle="Gerencie perfis e acessos sem apagar o histórico." rightElement={<div className="flex flex-wrap gap-2"><CreateUserDialog isMaster={isMaster} onCreated={reload} /><Button asChild variant="outline" size="sm"><Link to={ROUTES.ADMIN_AUDIT}>Auditoria</Link></Button></div>} />
-    <div className="max-w-md space-y-2"><Label htmlFor="account-search">Buscar por nome, e-mail ou perfil</Label><Input id="account-search" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} /></div>
-    <div className="rounded-lg border bg-card"><Table>
-      <TableHeader><TableRow><TableHead>Nome / e-mail</TableHead><TableHead>Perfil / subperfil</TableHead><TableHead>Status</TableHead><TableHead>Último acesso</TableHead><TableHead>Ações</TableHead></TableRow></TableHeader>
-      <TableBody>{!filtered.length && <TableRow><TableCell colSpan={5}>Nenhum usuário encontrado.</TableCell></TableRow>}{filtered.slice(visiblePage * pageSize, (visiblePage + 1) * pageSize).map((account) => {
-        const state = account.access_state ?? "inactive";
-        const canManage = account.id !== user.id && state !== "archived" && (isMaster || (!account.is_master && !account.system_roles?.includes("senior")));
-        const lastMaster = account.is_master && state === "active" && activeMasters <= 1;
-        return <TableRow key={account.id}>
-          <TableCell className="min-w-44"><p className="font-medium">{account.responsible_name || "Sem nome"}</p><p className="break-all text-xs text-muted-foreground">{account.email || "Sem e-mail"}</p></TableCell>
-          <TableCell>{profile(account)}</TableCell><TableCell>{status[state]}</TableCell>
-          <TableCell className="whitespace-nowrap">{account.last_sign_in_at ? new Date(account.last_sign_in_at).toLocaleString("pt-BR") : "—"}</TableCell>
-          <TableCell>{canManage ? <div className="flex min-w-44 flex-wrap gap-1">
-            <Button variant="ghost" size="sm" onClick={() => open(account, "edit")}>Editar</Button>
-            {!lastMaster && <Button variant="ghost" size="sm" onClick={() => open(account, "assign_role")}>Alterar perfil</Button>}
-            {!lastMaster && (state === "active" || state === "pending" ? (
-              <Button variant="ghost" size="sm" onClick={() => open(account, "deactivate")}>Desativar</Button>
-            ) : (
-              <Button variant="ghost" size="sm" onClick={() => open(account, "reactivate")}>Reativar</Button>
-            ))}
-            {!lastMaster && <Button variant="ghost" size="sm" onClick={() => open(account, "archive")}>Remover</Button>}
-          </div> : "—"}</TableCell>
-        </TableRow>;
-      })}</TableBody>
-    </Table></div>
-    {filtered.length > pageSize && <div className="flex items-center justify-center gap-3"><Button variant="outline" size="sm" disabled={!visiblePage} onClick={() => setPage(visiblePage - 1)}>Anterior</Button><span className="text-sm">{visiblePage + 1} / {Math.ceil(filtered.length / pageSize)}</span><Button variant="outline" size="sm" disabled={(visiblePage + 1) * pageSize >= filtered.length} onClick={() => setPage(visiblePage + 1)}>Próxima</Button></div>}
-    <Dialog open={!!selection} onOpenChange={(open) => { if (!open && !pending) setSelection(null); }}>
-      {selection && <DialogContent>
-        <DialogHeader><DialogTitle>{labels[selection.action]}</DialogTitle><DialogDescription>{selection.account.responsible_name || selection.account.email || "Conta selecionada"}</DialogDescription></DialogHeader>
-        <form onSubmit={submit} className="space-y-4">
-          {selection.action === "edit" && <>
-            <div className="space-y-2"><Label htmlFor="edit-account-name">Nome</Label><Input id="edit-account-name" value={name} required minLength={2} maxLength={120} onChange={(e) => setName(e.target.value)} disabled={pending} /></div>
-            <div className="space-y-2"><Label htmlFor="edit-account-phone">WhatsApp</Label><Input id="edit-account-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} disabled={pending} /></div>
-            <div className="space-y-2"><Label htmlFor="edit-account-neighborhood">Bairro</Label><Input id="edit-account-neighborhood" value={neighborhood} maxLength={120} onChange={(e) => setNeighborhood(e.target.value)} disabled={pending} /></div>
-          </>}
-          {selection.action === "assign_role" && (confirming ? <p className="text-sm">Confirma a mudança de <strong>{profile(selection.account)}</strong> para <strong>{managedProfiles.find((item) => item.value === role)?.label}</strong>?</p> : <div className="space-y-2"><Label htmlFor="edit-account-role">Novo perfil</Label><select id="edit-account-role" className="w-full rounded-md border bg-background p-2 text-sm" required value={role} onChange={(e) => setRole(e.target.value)}><option value="">Selecione</option>{assignableProfiles(isMaster).filter(({ value }) => value !== "master" || selection.account.access_state === "active").map(({ value, label }) => <option value={value} key={value}>{label}</option>)}</select></div>)}
-          {selection.action === "archive" && <p className="text-sm">Confirma a remoção? O acesso será bloqueado e o histórico de comissões, pagamentos e atividades será preservado.</p>}
-          {selection.action === "deactivate" && <p className="text-sm">A conta perderá o acesso até ser reativada.</p>}
-          {selection.action === "reactivate" && <p className="text-sm">A conta voltará a ter acesso com o perfil atual.</p>}
-          <DialogFooter><Button type="button" variant="outline" disabled={pending} onClick={() => confirming ? setConfirming(false) : setSelection(null)}>{confirming ? "Voltar" : "Cancelar"}</Button><Button type="submit" disabled={pending} variant={selection.action === "archive" ? "destructive" : "default"}>{pending ? "Salvando…" : selection.action === "edit" ? "Salvar" : selection.action === "assign_role" && !confirming ? "Revisar mudança" : "Confirmar"}</Button></DialogFooter>
-        </form>
-      </DialogContent>}
+  if (authLoading || (user && (access.isPending || (allowed && accounts.isPending)))) return <LoadingState fullPage message="Verificando acesso…" />;
+  if (!user || (!allowed && !access.isError)) return <Navigate to="/" replace />;
+  if (access.isError || accounts.isError || !accounts.data) return <PageContainer><SectionHeader title="Central de Usuários" subtitle="Não foi possível carregar a central." /><Button variant="outline" onClick={() => { void (access.isError ? access.refetch() : accounts.refetch()); }}>Tentar novamente</Button></PageContainer>;
+
+  return <PageContainer className="space-y-6" maxWidth="7xl">
+    <SectionHeader title="Central de Usuários" subtitle="Consulte cadastros, perfis de acesso e o histórico de cada conta." rightElement={<div className="flex flex-wrap gap-2">
+      {leadership && <><Button asChild variant="outline" size="sm"><Link to={ROUTES.ADMIN_AUDIT}>Logs de Auditoria</Link></Button><CreateUserDialog key={actorId} isMaster={master} onCreated={reload} /></>}
+    </div>} />
+    {curator && !leadership && <p className="rounded-lg border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">Para aprovar cadastros, selecione as contas na tabela e clique em Aprovar.</p>}
+    <section className="space-y-4 rounded-xl border bg-card p-4" aria-label="Filtros da Central de Usuários">
+      <Tabs value={tab} onValueChange={(value) => { setTab(value as AccountTab); resetPage(); }}>
+        <TabsList aria-label="Categorias de usuários" className="h-auto flex-wrap justify-start">
+          {Object.entries(accountTabs).map(([key, label]) => <TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}
+        </TabsList>
+      </Tabs>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="space-y-1.5"><Label htmlFor="central-search">Buscar</Label><div className="relative"><Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input id="central-search" className="pl-9" placeholder="Nome, e-mail ou telefone" value={search} onChange={(e) => { setSearch(e.target.value); resetPage(); }} /></div></div>
+        {([
+          ["status", "Status", Object.entries(accountStatuses).filter(([key]) => key !== "archived")],
+          ["profile", "Perfil", uniqueOptions(all.map(accountProfile))],
+          ["subprofile", "Subperfil", uniqueOptions(all.map(accountSubprofile))],
+          ["source", "Origem", uniqueOptions(all.map((a) => a.source))],
+        ] as const).map(([key, label, options]) => <div key={key} className="space-y-1.5"><Label htmlFor={`central-${key}`}>{label}</Label><select id={`central-${key}`} className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm" value={filters[key]} onChange={(e) => { setFilters((f) => ({ ...f, [key]: e.target.value })); resetPage(); }}><option value="">Qualquer</option>{options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></div>)}
+      </div>
+    </section>
+    <section className="space-y-3" aria-label="Tabela de usuários">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite"><Users className="h-4 w-4" />{filtered.length} conta(s){picked.length ? ` · ${picked.length} selecionada(s)` : ""}{!canSelect ? " · Somente leitura" : ""}</p>
+        <div className="flex flex-wrap gap-2">
+          {picked.length > 0 && bulkActions.filter((kind) => leadership || (kind === "approve" && curator)).map((kind) => <Button key={kind} variant="outline" size="sm" disabled={busy || !picked.some((a) => allowedBulk(a, kind)) || picked.filter((a) => allowedBulk(a, kind)).length > 100} onClick={() => setBulk(kind)}>{bulkLabels[kind]}</Button>)}
+          {leadership && <Button variant="outline" size="sm" className="gap-2" disabled={!filtered.length || busy} onClick={() => void exportAccounts()}><Download className="h-4 w-4" />{picked.length ? "Exportar seleção" : "Exportar resultados"}</Button>}
+        </div>
+      </div>
+      <div className="rounded-xl border bg-card"><Table>
+        <TableHeader className="bg-muted/40"><TableRow>{canSelect && <TableHead><Checkbox aria-label="Selecionar usuários desta página" checked={rows.length > 0 && (rows.every((a) => selected.includes(a.id)) || (rows.some((a) => selected.includes(a.id)) && "indeterminate"))} onCheckedChange={(checked) => setSelected((ids) => checked === true ? [...new Set([...ids, ...rows.map((a) => a.id)])] : ids.filter((id) => !rows.some((a) => a.id === id)))} /></TableHead>}{columns.map((column) => <TableHead key={column} className="whitespace-nowrap">{column}</TableHead>)}<TableHead>Ações</TableHead></TableRow></TableHeader>
+        <TableBody>{rows.length === 0 && <TableRow><TableCell className="py-12 text-center text-muted-foreground" colSpan={columns.length + (canSelect ? 2 : 1)}>Nenhum usuário encontrado.</TableCell></TableRow>}{rows.map((a) => <TableRow key={a.id}>
+          {canSelect && <TableCell><Checkbox aria-label={`Selecionar ${accountName(a)}`} checked={selected.includes(a.id)} onCheckedChange={(checked) => setSelected((ids) => checked === true ? [...ids, a.id] : ids.filter((id) => id !== a.id))} /></TableCell>}
+          <TableCell className="min-w-36 font-medium">{accountName(a)}</TableCell><TableCell className="min-w-36 break-all"><p>{a.email || "—"}</p>{a.phone && <p className="text-xs text-muted-foreground">{a.phone}</p>}</TableCell><TableCell>{accountProfile(a)}</TableCell><TableCell>{accountSubprofile(a) || "—"}</TableCell>
+          <TableCell><Badge variant={a.access_state === "active" ? "default" : "outline"}>{accountStatuses[a.access_state]}</Badge></TableCell><TableCell>{a.vip ? <Badge variant="secondary">VIP</Badge> : "—"}</TableCell><TableCell className="whitespace-nowrap">{a.source}</TableCell><TableCell className="whitespace-nowrap">{formatAccountDate(a.created_at)}</TableCell><TableCell className="whitespace-nowrap">{formatAccountDate(a.last_sign_in_at)}</TableCell>
+          <TableCell><Button size="sm" variant="outline" onClick={() => setDetailId(a.id)}>Abrir ficha</Button></TableCell>
+        </TableRow>)}</TableBody>
+      </Table></div>
+      {lastPage > 0 && <div className="flex items-center justify-end gap-3 text-sm"><Button size="sm" variant="outline" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Anterior</Button><span>{currentPage + 1} de {lastPage + 1}</span><Button size="sm" variant="outline" disabled={currentPage >= lastPage} onClick={() => setPage(currentPage + 1)}>Próxima</Button></div>}
+    </section>
+    {detail && !action && <AccountHistoryDialog account={detail} actorId={actorId} leadership={leadership} canManage={leadership && canChangeAccount(detail, actorId, master)} lastMaster={lastMaster(detail)} onAction={(kind) => setAction({ account: detail, kind })} onClose={() => setDetailId(null)} />}
+    {action && leadership && <AccountActionDialog account={action.account} kind={action.kind} master={master} onClose={() => setAction(null)} onSaved={reload} />}
+    <Dialog open={!!bulk} onOpenChange={(open) => { if (!open && !busy) setBulk(null); }}>
+      {bulk && <DialogContent><DialogHeader><DialogTitle>{bulkLabels[bulk]} em massa</DialogTitle><DialogDescription>{picked.filter((a) => allowedBulk(a, bulk)).length} de {picked.length} conta(s) selecionada(s) serão alteradas. As demais não são elegíveis para esta ação.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setBulk(null)}>Cancelar</Button><Button disabled={busy || !picked.some((a) => allowedBulk(a, bulk))} onClick={() => void runBulk(bulk)}>{busy ? "Registrando…" : "Confirmar"}</Button></DialogFooter></DialogContent>}
     </Dialog>
   </PageContainer>;
+}
+
+function uniqueOptions(values: (string | null)[]) {
+  return [...new Set(values.filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((value) => [value, value] as const);
 }

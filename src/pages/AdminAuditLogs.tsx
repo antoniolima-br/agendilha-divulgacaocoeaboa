@@ -19,6 +19,8 @@ import { useAppPermissions } from "@/hooks/useAppPermissions";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { LoadingState } from "@/components/ui/LoadingState";
 import type { Tables } from "@/integrations/supabase/types";
+import { ROUTES } from "@/routes/config";
+import { accountActivityLabel } from "@/components/admin/users/centralAccounts";
 
 type AuditLog = Pick<Tables<'audit_logs'>, 'id' | 'action' | 'resource_type' | 'resource_id' | 'created_at' | 'previous_value' | 'new_value'> & {
   actor_name: string;
@@ -93,12 +95,12 @@ export default function AdminAuditLogs() {
           subtitle="Rastreabilidade completa de ações administrativas"
           rightElement={
             <>
-              <Link to="/master/dashboard">
-                <Button variant="ghost" size="sm" className="gap-2">
+              <Button asChild variant="ghost" size="sm" className="gap-2">
+                <Link to={ROUTES.ADMIN_USERS}>
                   <ArrowLeft className="h-4 w-4" />
-                  Voltar
-                </Button>
-              </Link>
+                  Central de Usuários
+                </Link>
+              </Button>
               <Button onClick={fetchLogs} disabled={loading} variant="outline" size="sm" className="gap-2">
                 <RefreshCcw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
                 Atualizar
@@ -146,7 +148,7 @@ export default function AdminAuditLogs() {
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline" className="text-[10px] font-bold uppercase">
-                          {log.action}
+                          {accountActivityLabel(log.action)}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-sm font-medium text-muted-foreground">

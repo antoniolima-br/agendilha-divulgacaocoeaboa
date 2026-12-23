@@ -203,13 +203,27 @@ describe("SidebarMenu", () => {
       isMaster: false, isSenior: true, isAdmin: false, isPromoter: false,
     } as ReturnType<typeof useAppPermissionsModule.useAppPermissions>);
     areaAccess.mockReturnValue({
-      data: ["comercial", "curadoria", "financeiro", "marketing", "governanca"], isError: false,
+      data: ["comercial", "curadoria", "financeiro", "marketing", "governanca", "usuarios"], isError: false,
     });
 
     renderSidebar();
-    expect(screen.getByRole("link", { name: "Gestão de Usuários" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Administração" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Central de Usuários" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Logs de Auditoria" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Gerenciar Eventos" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Configurações", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Configurações técnicas" })).not.toBeInTheDocument();
+  });
+
+  it.each(["curadoria", "financeiro", "marketing"] as const)("mostra apenas o link da Central na Administração para o Admin de %s", (area) => {
+    vi.mocked(routeConfig.routeExists).mockReturnValue(true);
+    vi.mocked(useAppPermissionsModule.useAppPermissions).mockReturnValue({
+      isMaster: false, isSenior: false, isAdmin: true, isPromoter: false,
+    } as ReturnType<typeof useAppPermissionsModule.useAppPermissions>);
+    areaAccess.mockReturnValue({ data: [area, "usuarios"], isError: false });
+    renderSidebar();
+    expect(screen.getByRole("link", { name: "Central de Usuários" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Logs de Auditoria" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Configurações técnicas" })).not.toBeInTheDocument();
   });
 
   it("hides items whose routes do not exist", () => {

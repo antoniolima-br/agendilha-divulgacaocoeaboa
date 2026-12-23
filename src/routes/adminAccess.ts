@@ -1,6 +1,6 @@
 import { ROUTES } from "./config";
 
-export type AdminArea = "comercial" | "curadoria" | "financeiro" | "marketing" | "governanca" | "tecnica";
+export type AdminArea = "comercial" | "curadoria" | "financeiro" | "marketing" | "governanca" | "tecnica" | "usuarios";
 
 const routeAreas: Partial<Record<string, AdminArea>> = {
   [ROUTES.ADMIN_EVENTS]: "curadoria",
@@ -20,7 +20,7 @@ const routeAreas: Partial<Record<string, AdminArea>> = {
   [ROUTES.ADMIN_PLANOS_ANUNCIO]: "comercial",
   [ROUTES.ADMIN_CONFIGURACOES]: "tecnica",
   [ROUTES.ADMIN_COLLABORATORS]: "tecnica",
-  [ROUTES.ADMIN_USERS]: "governanca",
+  [ROUTES.ADMIN_USERS]: "usuarios",
   [ROUTES.ADMIN_AUDIT]: "governanca",
   [ROUTES.ADMIN_REPORTS]: "governanca",
   [ROUTES.MASTER_DASHBOARD]: "governanca",

@@ -67,7 +67,7 @@ describe('Logs de Auditoria', () => {
     expect(await screen.findAllByText('Nome do autor')).toHaveLength(2);
     expect(screen.getByText('Usuário removido')).toBeInTheDocument();
     expect(screen.getByText('Sistema / Usuário removido')).toBeInTheDocument();
-    expect(screen.getByText('event_archived')).toBeInTheDocument();
+    expect(screen.getByText('event archived')).toBeInTheDocument();
     expect(logSelect).toHaveBeenCalledWith('id, actor_id, action, resource_type, resource_id, created_at, previous_value, new_value');
     expect(order).toHaveBeenCalledWith('created_at', { ascending: false });
     expect(limit).toHaveBeenCalledWith(100);
@@ -90,7 +90,7 @@ describe('Logs de Auditoria', () => {
     renderPage();
 
     expect(await screen.findByText('Nome indisponível')).toBeInTheDocument();
-    expect(screen.getByText('account_assign_role')).toBeInTheDocument();
+    expect(screen.getByText('Perfil alterado')).toBeInTheDocument();
     expect(screen.getByText(/"comercial"/)).toBeInTheDocument();
     expect(screen.getByText(/"financeiro"/)).toBeInTheDocument();
     expect(filterByActor).not.toHaveBeenCalled();
