@@ -32,7 +32,7 @@ function fillForm(phone = "21987654321", password = "abcdef", confirmation = pas
   fireEvent.change(screen.getByLabelText("Confirme a senha"), { target: { value: confirmation } });
 }
 
-const submitButton = () => screen.getByRole("button", { name: "Criar conta", exact: true });
+const submitButton = () => screen.getByRole("button", { name: "Criar Conta", exact: true });
 
 describe("Cadastro de divulgador sem código no celular", () => {
   beforeEach(() => {

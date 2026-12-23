@@ -98,7 +98,7 @@ export default function CadastroPromotor() {
           <p className="text-sm text-muted-foreground">Ao criar a conta, você concorda com os <Link to={ROUTES.TERMOS} target="_blank" rel="noopener noreferrer" className="text-primary underline">termos de uso (abre em nova aba)</Link> e assume a responsabilidade pelo que divulgar.</p>
           {!mismatch && error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <Button type="submit" disabled={busy || !canSubmit} className="w-full">
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}{busy ? "Criando conta…" : "Criar conta"}
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}{busy ? "Criando conta…" : "Criar Conta"}
           </Button>
         </form>
       </Card>
