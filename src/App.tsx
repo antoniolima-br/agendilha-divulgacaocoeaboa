@@ -186,17 +186,17 @@ export const AppRoutes = () => (
         <Route path={ROUTES.MARKETING_UNSUBSCRIBE} element={<MarketingUnsubscribe />} />
 
 
-        {/* Cadastro de divulgadores e formulários públicos sem conta */}
+        {/* Cadastro de conta e formulários públicos sem conta */}
         <Route path={ROUTES.CADASTRO} element={<CadastroPromotor />} />
-        <Route path={ROUTES.CADASTRO_PUBLICO} element={<Navigate to={`${ROUTES.LANDING}#canal-vip`} replace />} />
-        <Route path={ROUTES.CADASTRO_DIVULGADOR} element={<CadastroPromotor />} />
-        <Route path={ROUTES.DIVULGAR} element={<CadastroPromotor />} />
+        <Route path={ROUTES.CADASTRO_PUBLICO} element={<CadastroPromotor />} />
+        <Route path={ROUTES.CADASTRO_DIVULGADOR} element={<CadastroPromotor forDivulgador />} />
+        <Route path={ROUTES.DIVULGAR} element={<CadastroPromotor forDivulgador />} />
         <Route path={ROUTES.CADASTRO_ARTISTA} element={<CadastroArtista />} />
         <Route path={ROUTES.CADASTRO_BANDA} element={<ProtectedRoute><CadastroBanda /></ProtectedRoute>} />
         <Route path={ROUTES.CADASTRO_SUCESSO} element={<CadastroSucesso />} />
         <Route path={ROUTES.CADASTRO_ATRATIVO} element={<CadastroAtrativoPublico />} />
         <Route path={ROUTES.CADASTRO_ESTABELECIMENTO} element={<CadastroEstabelecimentoPublico />} />
-        <Route path={ROUTES.CADASTRO_PROMOTOR} element={<CadastroPromotor />} />
+        <Route path={ROUTES.CADASTRO_PROMOTOR} element={<CadastroPromotor forDivulgador />} />
         
         {/* App Wrapper for standard pages */}
         <Route element={<AppShell maxWidth="md"><Outlet /></AppShell>}>

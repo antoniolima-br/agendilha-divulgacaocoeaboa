@@ -48,7 +48,7 @@ export function DivulgadorRequestsPanel() {
         return;
       }
       setRejectId(null);
-      toast.success(reason === undefined ? "Liberado! Já pode divulgar." : "Cadastro recusado. A conta ficou inativa.");
+      toast.success(reason === undefined ? "Liberado! Já pode divulgar." : "Pedido de divulgador recusado.");
       await Promise.all(["divulgador-requests", "commercial-promoters", "rbac-managed-users", "rbac-central-history"].map((key) => qc.invalidateQueries({ queryKey: [key] })));
     } catch {
       toast.error("Não deu pra registrar a decisão. Tenta de novo.");
@@ -95,7 +95,7 @@ export function DivulgadorRequestsPanel() {
           ))}
         </ul>
       )}
-      {rejection && <RejectRegistrationDialog key={rejection.id} name={rejection.nome || "Sem nome"} busy={busy} onClose={() => setRejectId(null)} onConfirm={(reason) => void decidir(rejection.id, reason)} />}
+      {rejection && <RejectRegistrationDialog key={rejection.id} name={rejection.nome || "Sem nome"} busy={busy} promoterRequest onClose={() => setRejectId(null)} onConfirm={(reason) => void decidir(rejection.id, reason)} />}
     </section>
   );
 }

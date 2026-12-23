@@ -13,12 +13,12 @@ import { ROUTES } from "@/routes/config";
 
 const PASSWORD_MISMATCH = "As senhas não coincidem";
 
-export default function CadastroPromotor() {
+export default function CadastroPromotor({ forDivulgador = false }: { forDivulgador?: boolean }) {
   const { user } = useAuth();
   const [params] = useSearchParams();
   const next = params.get("redirect") || "";
   const redirect = /^\/(?![\/\\])/.test(next) && !/[\\\x00-\x1f]/.test(next) && !next.startsWith("/cadastro") && !next.startsWith("/auth")
-    ? next : ROUTES.DIVULGADOR_STATUS;
+    ? next : forDivulgador ? ROUTES.DIVULGADOR_STATUS : ROUTES.AGENDA;
   const loginPath = `${ROUTES.AUTH}?redirect=${encodeURIComponent(redirect)}`;
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -77,7 +77,8 @@ export default function CadastroPromotor() {
       <header className="space-y-3 text-center">
         <div className="mx-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground"><Megaphone className="h-7 w-7" aria-hidden="true" /></div>
         <h1 className="font-display text-3xl font-black">Criar conta</h1>
-        <p className="text-muted-foreground">Crie sua conta de divulgador no Coé a Boa? Seu cadastro ficará pendente até a aprovação.</p>
+        <p className="text-muted-foreground">Crie sua conta com nome, celular e senha. Não precisa receber código nem esperar aprovação.</p>
+        <p className="text-sm text-muted-foreground">Se quiser divulgar eventos, você pode pedir acesso de divulgador depois de entrar. Só esse pedido passa pela aprovação da equipe.</p>
         <p className="text-sm text-muted-foreground">
           Só quer acompanhar a programação? <a href={`${ROUTES.LANDING}#canal-vip`} className="font-semibold text-primary underline">Entre no Canal VIP</a> só com seu WhatsApp, sem criar conta.
         </p>

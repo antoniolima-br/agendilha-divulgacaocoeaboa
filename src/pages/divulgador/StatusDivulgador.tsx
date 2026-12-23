@@ -114,7 +114,7 @@ export default function StatusDivulgador() {
 
             {pendente && (
               <p className="text-sm text-amber-800/90 leading-relaxed">
-                Nossa curadoria está avaliando seu perfil. Em breve você receberá acesso para criar e editar seus eventos diretamente na agenda.
+                Sua conta comum continua disponível. A equipe está analisando apenas o pedido de acesso para criar e editar eventos na agenda.
               </p>
             )}
 

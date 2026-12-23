@@ -10,9 +10,10 @@ type Props = {
   busy: boolean;
   onClose: () => void;
   onConfirm: (reason: string) => void;
+  promoterRequest?: boolean;
 };
 
-export function RejectRegistrationDialog({ name, busy, onClose, onConfirm }: Props) {
+export function RejectRegistrationDialog({ name, busy, onClose, onConfirm, promoterRequest = false }: Props) {
   const reasonId = useId();
   const [reason, setReason] = useState("");
   const trimmedReason = reason.trim();
@@ -20,8 +21,11 @@ export function RejectRegistrationDialog({ name, busy, onClose, onConfirm }: Pro
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>Recusar cadastro?</DialogTitle>
-        <DialogDescription>Ao confirmar, a conta de {name} ficará inativa. O cadastro e o histórico serão preservados.</DialogDescription>
+        <DialogTitle>{promoterRequest ? "Recusar pedido de divulgador?" : "Recusar cadastro?"}</DialogTitle>
+        <DialogDescription>{promoterRequest
+          ? <>O pedido de {name} será recusado. Se a conta comum já estiver ativa, a pessoa continuará podendo entrar.</>
+          : <>Ao confirmar, a conta de {name} ficará inativa. O cadastro e o histórico serão preservados.</>}
+        </DialogDescription>
       </DialogHeader>
       <form className="space-y-4" onSubmit={(event) => {
         event.preventDefault();

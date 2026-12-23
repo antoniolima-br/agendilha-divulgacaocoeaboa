@@ -13,7 +13,7 @@ function openAuth(path = "/auth") {
   return render(<MemoryRouter initialEntries={[path]}>
     <Routes>
       <Route path="/auth" element={<Auth />} />
-      <Route path="/cadastro/divulgador" element={<h1>Cadastro de divulgador</h1>} />
+      <Route path="/cadastro" element={<h1>Criar conta</h1>} />
     </Routes>
   </MemoryRouter>);
 }
@@ -43,8 +43,13 @@ describe("Entrada de divulgadores e equipe", () => {
     expect(screen.getByRole("button", { name: "Entrar", exact: true })).toBeEnabled();
   });
 
-  it("leva links antigos de cadastro para o cadastro de divulgador", async () => {
+  it("oferece a criação de uma conta comum na tela de entrada", () => {
+    openAuth();
+    expect(screen.getByRole("link", { name: "Criar conta" })).toHaveAttribute("href", "/cadastro");
+  });
+
+  it("leva links antigos de cadastro para a tela Criar conta", async () => {
     openAuth("/auth?mode=signup&redirect=%2Fenviar-evento");
-    expect(await screen.findByRole("heading", { name: "Cadastro de divulgador" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Criar conta" })).toBeInTheDocument();
   });
 });

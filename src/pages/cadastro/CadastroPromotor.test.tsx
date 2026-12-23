@@ -14,8 +14,10 @@ function openForm(path = "/cadastro/divulgador") {
   const page = () => (
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/cadastro/divulgador" element={<CadastroPromotor />} />
-        <Route path="/divulgar" element={<CadastroPromotor />} />
+        <Route path="/cadastro" element={<CadastroPromotor />} />
+        <Route path="/cadastro/divulgador" element={<CadastroPromotor forDivulgador />} />
+        <Route path="/divulgar" element={<CadastroPromotor forDivulgador />} />
+        <Route path="/agenda" element={<h1>Agenda</h1>} />
         <Route path="/divulgador/status" element={<h1>Status da divulgação</h1>} />
         <Route path="/enviar-evento" element={<h1>Enviar evento</h1>} />
       </Routes>
@@ -34,7 +36,7 @@ function fillForm(phone = "21987654321", password = "abcdef", confirmation = pas
 
 const submitButton = () => screen.getByRole("button", { name: "Criar Conta", exact: true });
 
-describe("Cadastro de divulgador sem código no celular", () => {
+describe("Criação de conta sem código nem aprovação", () => {
   beforeEach(() => {
     auth.user = null;
     register.mockReset().mockResolvedValue({ signedIn: true });
@@ -48,6 +50,7 @@ describe("Cadastro de divulgador sem código no celular", () => {
   });
 
   it.each([
+    ["/cadastro", "Agenda"],
     ["/cadastro/divulgador", "Status da divulgação"],
     ["/cadastro/divulgador?redirect=%2Fenviar-evento", "Enviar evento"],
   ])("cria a conta com celular e entra sem código a partir de %s", async (path, heading) => {

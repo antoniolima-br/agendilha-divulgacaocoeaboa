@@ -31,8 +31,8 @@ export default function Auth() {
   }
   if (user) return <Navigate to={redirect} replace />;
   const signup = searchParams.get("redirect") && redirect !== "/"
-    ? `${ROUTES.CADASTRO_DIVULGADOR}?redirect=${encodeURIComponent(redirect)}`
-    : ROUTES.CADASTRO_DIVULGADOR;
+    ? `${ROUTES.CADASTRO}?redirect=${encodeURIComponent(redirect)}`
+    : ROUTES.CADASTRO;
   if (searchParams.get("mode") === "signup") return <Navigate to={signup} replace />;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -55,7 +55,7 @@ export default function Auth() {
       <div className="w-full max-w-sm rounded-2xl bg-card shadow-elevated p-6 sm:p-8 space-y-6">
         <div className="text-center">
           <h1 className="font-display text-2xl font-black text-primary tracking-tight">Entrar no Coé a Boa?</h1>
-          <p className="text-sm text-muted-foreground mt-2">Acesso para divulgadores e equipe. Para acompanhar os rolês, você não precisa de conta.</p>
+          <p className="text-sm text-muted-foreground mt-2">Entre com seu celular ou e-mail e senha. Para acompanhar os rolês, você não precisa de conta.</p>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
@@ -101,8 +101,8 @@ export default function Auth() {
           </form>
         </details>
         <p className="text-center text-sm text-muted-foreground">
-          Quer divulgar eventos ou comércios?{" "}
-          <Link to={signup} className="text-primary font-medium hover:underline">Cadastre-se como divulgador</Link>
+          Ainda não tem conta?{" "}
+          <Link to={signup} className="text-primary font-medium hover:underline">Criar conta</Link>
         </p>
       </div>
     </div>

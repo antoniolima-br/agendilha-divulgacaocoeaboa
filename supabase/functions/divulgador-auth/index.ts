@@ -134,7 +134,7 @@ Deno.serve(async (request) => {
       return reply({ error: "Use uma senha mais curta." }, 400);
     }
 
-    // Keep the account unable to sign in until its profile and request are saved.
+    // Keep the account unable to sign in until its public profile is saved. No promoter request is created here.
     const { data: created, error } = await admin.auth.admin.createUser({
       email,
       password,
@@ -149,8 +149,18 @@ Deno.serve(async (request) => {
       if (error?.code === "weak_password") return reply({ error: "A configuração atual do site não aceitou esta senha. Tente outra." }, 400);
       return reply({ error: "Não foi possível criar a conta. Tente de novo em instantes." }, 503);
     }
+    // Confirm the temporary lock before saving the profile. The SQL routine requires it,
+    // and Auth deployments that do not apply ban_duration on creation can apply it on update.
+    const newUser = created.user as typeof created.user & { banned_until?: string | null };
+    if (!(newUser.banned_until && Date.parse(newUser.banned_until) > Date.now())) {
+      const { error: lockError } = await admin.auth.admin.updateUserById(newUser.id, { ban_duration: "876000h" });
+      if (lockError) {
+        await admin.auth.admin.deleteUser(newUser.id);
+        return reply({ error: "Não foi possível criar a conta. Tente de novo em instantes." }, 503);
+      }
+    }
     const { error: profileError } = await admin.rpc("finish_divulgador_registration", {
-      p_user: created.user.id, p_phone: phone, p_email: email, p_name: name, p_kind: null, p_project: null,
+      p_user: newUser.id, p_phone: phone, p_email: email, p_name: name, p_kind: null, p_project: null,
       p_city: "", p_neighborhood: "",
     });
     if (profileError) {
@@ -163,15 +173,15 @@ Deno.serve(async (request) => {
     // Auth's flag enables login; the profile does not claim the address or phone was verified.
     const { error: activationError } = await admin.auth.admin.updateUserById(created.user.id, { email_confirm: true, ban_duration: "none" });
     if (activationError) {
-      // A solicitação já está registrada. Preserve a conta bloqueada e o histórico.
-      console.error("divulgador registration activation failed", activationError.code);
+      // Keep the account blocked if Auth could not enable password login.
+      console.error("public registration activation failed", activationError.code);
       return reply({ error: "Seu cadastro foi salvo, mas o acesso ainda não foi liberado. Entre em contato com o suporte para concluir." }, 503);
     }
     const { data, error: signInError } = await client.auth.signInWithPassword({ email, password });
     const session = data.session;
     if (signInError || !session?.access_token || !session.refresh_token) {
-      // The account and pending request are already saved. Never ask the user to register again.
-      console.warn("divulgador registration automatic sign-in failed", {
+      // The public account is already active. Let the user sign in manually instead of registering again.
+      console.warn("public registration automatic sign-in failed", {
         code: signInError ? safeDependencyCode(signInError.code) : "missing_auth_session",
         status: signInError?.status,
       });
