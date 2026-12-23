@@ -20,19 +20,17 @@ import { SectionHeader } from "@/components/ui/SectionHeader";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 type Action = "edit" | "assign_role" | "deactivate" | "reactivate" | "archive";
-type Account = UserWithRole & { last_sign_in_at?: string | null };
+const status = { pending: "Pendente", active: "Ativo", suspended: "Suspenso", inactive: "Inativo", archived: "Inativo · removido" };
+type Account = Omit<UserWithRole, "access_state" | "email"> & {
+  email: string | null;
+  access_state?: keyof typeof status;
+  last_sign_in_at?: string | null;
+};
 const labels: Record<Action, string> = { edit: "Editar", assign_role: "Alterar perfil", deactivate: "Desativar", reactivate: "Reativar", archive: "Remover" };
-const status = { active: "Ativo", inactive: "Inativo", archived: "Inativo · removido" };
 const pageSize = 20;
 function profile(account: Account) {
   const roles = account.system_roles ?? [];
-  if (account.is_master) return "Master";
-  if (roles.includes("senior")) return "Sênior";
-  const areas = managedProfiles.filter(({ value }) => !["master", "senior", "divulgador"].includes(value) && roles.includes(value));
-  if (areas.length) return areas.map(({ label }) => label).join(", ");
-  if (roles.includes("administracao")) return "Admin · Administração (legado)";
-  if (account.is_admin) return "Admin · sem subperfil definido";
-  return account.status === "collaborator" ? "Divulgador" : account.status === "artist" ? "Artista" : "Público";
+  return managedProfiles.find(({ value }) => roles.includes(value))?.label ?? "Sem perfil definido";
 }
 
 export default function ManagedAccounts() {
@@ -111,7 +109,11 @@ export default function ManagedAccounts() {
           <TableCell>{canManage ? <div className="flex min-w-44 flex-wrap gap-1">
             <Button variant="ghost" size="sm" onClick={() => open(account, "edit")}>Editar</Button>
             {!lastMaster && <Button variant="ghost" size="sm" onClick={() => open(account, "assign_role")}>Alterar perfil</Button>}
-            {!lastMaster && <Button variant="ghost" size="sm" onClick={() => open(account, state === "active" ? "deactivate" : "reactivate")}>{state === "active" ? "Desativar" : "Reativar"}</Button>}
+            {!lastMaster && (state === "active" || state === "pending" ? (
+              <Button variant="ghost" size="sm" onClick={() => open(account, "deactivate")}>Desativar</Button>
+            ) : (
+              <Button variant="ghost" size="sm" onClick={() => open(account, "reactivate")}>Reativar</Button>
+            ))}
             {!lastMaster && <Button variant="ghost" size="sm" onClick={() => open(account, "archive")}>Remover</Button>}
           </div> : "—"}</TableCell>
         </TableRow>;

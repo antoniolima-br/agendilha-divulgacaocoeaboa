@@ -2208,18 +2208,21 @@ export type Database = {
           created_at: string
           id: string
           role: Database["public"]["Enums"]["app_role"]
+          subrole: string | null
           user_id: string
         }
         Insert: {
           created_at?: string
           id?: string
           role: Database["public"]["Enums"]["app_role"]
+          subrole?: string | null
           user_id: string
         }
         Update: {
           created_at?: string
           id?: string
           role?: Database["public"]["Enums"]["app_role"]
+          subrole?: string | null
           user_id?: string
         }
         Relationships: []
@@ -2935,7 +2938,7 @@ export type Database = {
       }
     }
     Enums: {
-      app_role: "admin" | "user" | "master"
+      app_role: "admin" | "divulgador" | "master" | "senior" | "financeiro" | "comercial" | "marketing" | "administracao" | "desenvolvimento"
       editorial_status:
         | "recebido"
         | "em_revisao"
@@ -3073,7 +3076,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["admin", "user", "master"],
+      app_role: ["admin", "divulgador", "master", "senior", "financeiro", "comercial", "marketing", "administracao", "desenvolvimento"],
       editorial_status: [
         "recebido",
         "em_revisao",

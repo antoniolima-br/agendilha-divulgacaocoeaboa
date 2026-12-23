@@ -35,11 +35,9 @@ Deno.serve(async (req) => {
       });
     }
 
-    const { data: canReadUsers, error: accessError } = await anonClient.rpc("is_admin_or_master", {
-      p_user_id: user.id,
-    });
+    const { data: areas, error: accessError } = await anonClient.rpc("current_admin_areas");
 
-    if (accessError || canReadUsers !== true) {
+    if (accessError || !areas?.includes("governanca")) {
       return new Response(JSON.stringify({ error: "Forbidden" }), {
         status: 403,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -57,27 +55,15 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Get all roles, profiles and collaborators
     const [{ data: roles, error: rolesError }, { data: profiles, error: profilesError },
-      { data: collaborators }, { data: customRoles, error: customRolesError }] = await Promise.all([
-      adminClient.from("user_roles").select("user_id, role, created_at"),
+      { data: collaborators }] = await Promise.all([
+      adminClient.from("user_roles").select("user_id, role, subrole"),
       adminClient.from("profiles").select("user_id, phone, responsible_name, company_name, user_type, company_type, status_conta, address_neighborhood"),
       adminClient.from("collaborators").select("user_id, name, email, is_active"),
-      adminClient.from("app_user_roles").select("user_id, app_roles(name)"),
     ]);
-    if (rolesError || profilesError || customRolesError) throw rolesError || profilesError || customRolesError;
+    if (rolesError || profilesError) throw rolesError || profilesError;
     const directProfiles = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
-    const rolesByUser = new Map<string, string[]>();
-    for (const row of roles ?? []) {
-      const accountRoles = rolesByUser.get(row.user_id) ?? [];
-      accountRoles.push(row.role);
-      rolesByUser.set(row.user_id, accountRoles);
-    }
-    const customRoleUsers = new Set(customRoles?.map((role) => role.user_id));
-    const curatorIds = new Set((customRoles ?? []).flatMap((row) => {
-      const role = row.app_roles as { name: string } | { name: string }[] | null;
-      return (Array.isArray(role) ? role.some(({ name }) => name === "curadoria") : role?.name === "curadoria") ? [row.user_id] : [];
-    }));
+    const rolesByUser = new Map((roles ?? []).map((row) => [row.user_id, row]));
     const accessState = (account: typeof users[number]) => {
       const state = account.app_metadata?.senior_access_state;
       if (state === "archived" || state === "inactive") return state;
@@ -87,19 +73,12 @@ Deno.serve(async (req) => {
           (bannedUntil && Date.parse(bannedUntil) > Date.now())) return "inactive";
       return "active";
     };
-    const fullAdmins = users.filter((account) => {
-      const assigned = rolesByUser.get(account.id) ?? [];
-      return accessState(account) === "active" && (assigned.includes("master") ||
-        (assigned.includes("admin") && !assigned.some((role) =>
-          ["senior", "financeiro", "comercial", "marketing", "administracao", "desenvolvimento"].includes(role))));
-    });
+    const actorIsMaster = areas.includes("tecnica");
+    const activeMasterIds = new Set(users.filter((account) =>
+      rolesByUser.get(account.id)?.role === "master" && accessState(account) === "active"
+    ).map(({ id }) => id));
 
     const normalizeDigits = (value: string | null | undefined) => (value ?? "").replace(/\D/g, "");
-
-    // Determine the master user (formal master OR fallback: oldest admin)
-    const fallbackMasterId = roles?.some((row) => row.role === "master") ? null :
-      (roles ?? []).filter((row) => row.role === "admin")
-        .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.user_id.localeCompare(b.user_id))[0]?.user_id;
 
     const usersWithRoles = users.map((u) => {
       const emailLocal = u.email?.split("@")[0] || "";
@@ -119,13 +98,14 @@ Deno.serve(async (req) => {
         return normalizeDigits(c.email) === placeholderDigits;
       });
 
-      const assigned = rolesByUser.get(u.id) ?? [];
-      const isAdminRole = assigned.includes("admin");
-      const isMaster = assigned.includes("master") || u.id === fallbackMasterId;
+      const assignment = rolesByUser.get(u.id);
+      const isAdminRole = assignment?.role === "admin";
+      const isMaster = assignment?.role === "master";
+      const isSenior = assignment?.role === "senior";
       const state = accessState(u);
-      const isSenior = assigned.includes("senior") && !isMaster;
-      const managementBlock = u.id === user.id ? "self" : isMaster ? "master" :
-        state === "active" && (isAdminRole || isSenior) && !fullAdmins.some((admin) => admin.id !== u.id) ? "last_admin" : null;
+      const managementBlock = u.id === user.id ? "self" :
+        !actorIsMaster && (isMaster || isSenior) ? "master" :
+        isMaster && activeMasterIds.has(u.id) && activeMasterIds.size === 1 ? "last_admin" : null;
 
       let status: "master" | "admin" | "collaborator" | "user";
       if (isMaster) status = "master";
@@ -164,10 +144,9 @@ Deno.serve(async (req) => {
         phone,
         address_neighborhood: profile?.address_neighborhood ?? null,
         access_state: state,
-        system_roles: [...new Set([...assigned, ...(curatorIds.has(u.id) ? ["curadoria"] : [])])],
+        system_roles: assignment ? [assignment.subrole ?? assignment.role] : [],
         management_block: managementBlock,
-        can_assign_role: !managementBlock && state === "active" && !customRoleUsers.has(u.id) &&
-          assigned.every((role) => role === "user" || role === "senior"),
+        can_assign_role: !managementBlock && state === "active",
       };
     });
 

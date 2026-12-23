@@ -9,6 +9,8 @@ export function useAdminAreaAccess(enabled = true) {
     queryKey: ["admin-area-access", user?.id],
     enabled: enabled && !!user?.id,
     staleTime: 20_000,
+    // Atualiza menus e rotas de uma sessão aberta após mudanças de perfil.
+    refetchInterval: 30_000,
     retry: false,
     queryFn: async () => {
       const { data, error } = await supabase.rpc("current_admin_areas");

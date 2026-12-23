@@ -15,7 +15,8 @@ describe("CreateUserDialog", () => {
     const submit = screen.getByRole("button", { name: "Criar usuário" });
     expect(submit).toBeDisabled();
     const profile = screen.getByRole("combobox", { name: "Perfil" });
-    for (const label of ["Admin · Comercial", "Admin · Curadoria", "Admin · Financeiro", "Admin · MKT", "Divulgador"]) {
+    expect(screen.queryByRole("option", { name: "Admin · Comercial" })).not.toBeInTheDocument();
+    for (const label of ["Admin · Curadoria", "Admin · Financeiro", "Admin · MKT", "Divulgador"]) {
       expect(screen.getByRole("option", { name: label })).toBeInTheDocument();
     }
     expect(screen.queryByRole("option", { name: "Master" })).not.toBeInTheDocument();

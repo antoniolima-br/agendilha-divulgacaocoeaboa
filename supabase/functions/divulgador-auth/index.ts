@@ -163,8 +163,9 @@ Deno.serve(async (request) => {
     // Auth's flag enables login; the profile does not claim the address or phone was verified.
     const { error: activationError } = await admin.auth.admin.updateUserById(created.user.id, { email_confirm: true, ban_duration: "none" });
     if (activationError) {
-      await admin.auth.admin.deleteUser(created.user.id);
-      return reply({ error: "Não foi possível liberar a conta. Tente novamente em instantes." }, 503);
+      // A solicitação já está registrada. Preserve a conta bloqueada e o histórico.
+      console.error("divulgador registration activation failed", activationError.code);
+      return reply({ error: "Seu cadastro foi salvo, mas o acesso ainda não foi liberado. Entre em contato com o suporte para concluir." }, 503);
     }
     const { data } = await client.auth.signInWithPassword({ email, password });
     const session = data.session;

@@ -21,22 +21,23 @@ async function recoveryAccount(admin: SupabaseClient, phone: string): Promise<st
   if (error || lookupError) throw error || lookupError;
   if (!login || !email) return null;
   // WhatsApp recovery applies to self-registration, never to privileged accounts.
-  const [legacy, roles, account, profile] = await Promise.all([
-    admin.from("user_roles").select("role").eq("user_id", login.user_id),
+  const [assignment, legacy, account, profile] = await Promise.all([
+    admin.from("user_roles").select("role").eq("user_id", login.user_id).maybeSingle(),
     admin.from("app_user_roles").select("app_roles(name)").eq("user_id", login.user_id),
     admin.auth.admin.getUserById(login.user_id),
     admin.from("profiles").select("phone, status_conta").eq("user_id", login.user_id).maybeSingle(),
   ]);
-  if (legacy.error || roles.error || account.error || profile.error) throw legacy.error || roles.error || account.error || profile.error;
+  if (assignment.error || legacy.error || account.error || profile.error) throw assignment.error || legacy.error || account.error || profile.error;
   const basicRoles = new Set(["user", "public", "publico", "divulgador"]);
   const user = account.data.user;
-  if (!user || user.app_metadata.divulgador_registration !== true || user.email !== email) return null;
+  if (assignment.data?.role !== "divulgador" || !user || user.app_metadata.divulgador_registration !== true || user.email !== email) return null;
+  if (["inactive", "archived"].includes(user.app_metadata.senior_access_state)) return null;
   const { banned_until } = user as typeof user & { banned_until?: string | null };
   const currentPhone = profile.data?.phone?.replace(/\D/g, "");
-  if (profile.data?.status_conta !== "ativa" || (currentPhone !== phone && currentPhone !== `55${phone}`) ||
+  if (!profile.data || !["pendente", "ativa"].includes(profile.data.status_conta) ||
+      (currentPhone !== phone && currentPhone !== `55${phone}`) ||
       (banned_until && Date.parse(banned_until) > Date.now()) ||
-      legacy.data?.some(({ role }) => !basicRoles.has(role)) ||
-      roles.data?.some((row) => !basicRoles.has((row.app_roles as unknown as { name?: string } | null)?.name ?? ""))) return null;
+      legacy.data?.some((row) => !basicRoles.has((row.app_roles as unknown as { name?: string } | null)?.name ?? ""))) return null;
   return user.id;
 }
 

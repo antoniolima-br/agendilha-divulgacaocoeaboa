@@ -4,10 +4,11 @@ import { supabase } from "@/integrations/supabase/client";
 
 const ROLE_LABELS: Readonly<Partial<Record<string, string>>> = {
   master: "Master",
-  senior: "Administrador sênior",
+  senior: "Sênior",
   admin: "Administrador",
-  comercial: "Comercial",
-  curadoria: "Curadoria",
+  curadoria: "Admin · Curadoria",
+  financeiro: "Admin · Financeiro",
+  marketing: "Admin · MKT",
   divulgador: "Divulgador",
 };
 
