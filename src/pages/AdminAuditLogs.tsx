@@ -24,6 +24,7 @@ import { accountActivityLabel } from "@/components/admin/users/centralAccounts";
 
 type AuditLog = Pick<Tables<'audit_logs'>, 'id' | 'action' | 'resource_type' | 'resource_id' | 'created_at' | 'previous_value' | 'new_value'> & {
   actor_name: string;
+  reason?: string | null;
 };
 
 export default function AdminAuditLogs() {
@@ -39,7 +40,7 @@ export default function AdminAuditLogs() {
     try {
       const { data, error } = await supabase
         .from('audit_logs')
-        .select('id, actor_id, action, resource_type, resource_id, created_at, previous_value, new_value')
+        .select('id, actor_id, action, resource_type, resource_id, created_at, previous_value, new_value, reason')
         .order('created_at', { ascending: false })
         .limit(100);
 
@@ -162,6 +163,7 @@ export default function AdminAuditLogs() {
                             <div className="mt-2 min-w-44 space-y-2">
                               <div><strong>Antes</strong><pre className="whitespace-pre-wrap break-all">{log.previous_value == null ? '—' : JSON.stringify(log.previous_value, null, 2)}</pre></div>
                               <div><strong>Depois</strong><pre className="whitespace-pre-wrap break-all">{log.new_value == null ? '—' : JSON.stringify(log.new_value, null, 2)}</pre></div>
+                              {log.action === 'cadastro recusado' && log.reason && <div><strong>Motivo</strong><p className="whitespace-pre-wrap break-words font-sans">{log.reason}</p></div>}
                             </div>
                           </details>
                         )}

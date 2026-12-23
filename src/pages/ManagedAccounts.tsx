@@ -11,7 +11,8 @@ import { getErrorMessage } from "@/lib/error-handler";
 import { ROUTES } from "@/routes/config";
 import { CreateUserDialog } from "@/components/admin/users/CreateUserDialog";
 import { AccountActionDialog, AccountHistoryDialog } from "@/components/admin/users/CentralAccountDialogs";
-import { accountName, accountProfile, accountStatuses, accountSubprofile, accountTabs, bulkLabels, canBulkChange, canChangeAccount, formatAccountDate, inAccountTab, isPendingRegistration, normalizeAccountSearch, type Account, type AccountAction, type AccountTab, type BulkAction } from "@/components/admin/users/centralAccounts";
+import { RejectRegistrationDialog } from "@/components/admin/users/RejectRegistrationDialog";
+import { accountName, accountProfile, accountStatuses, accountSubprofile, accountTabs, bulkLabels, canBulkChange, canChangeAccount, canRejectRegistration, formatAccountDate, inAccountTab, isPendingRegistration, normalizeAccountSearch, type Account, type AccountAction, type AccountTab, type BulkAction } from "@/components/admin/users/centralAccounts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -57,6 +58,7 @@ export default function ManagedAccounts() {
   const [selected, setSelected] = useState<string[]>([]);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [action, setAction] = useState<{ account: Account; kind: AccountAction } | null>(null);
+  const [rejectId, setRejectId] = useState<string | null>(null);
   const [bulk, setBulk] = useState<BulkAction | null>(null);
   const [busy, setBusy] = useState(false);
   const all = accounts.data ?? [];
@@ -74,7 +76,10 @@ export default function ManagedAccounts() {
   const rows = filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const picked = filtered.filter((a) => selected.includes(a.id));
   const detail = all.find((a) => a.id === detailId);
+  const rejectionTarget = tab === "registered" ? all.find((a) => a.id === rejectId && canRejectRegistration(a, actorId, leadership || curator)) : undefined;
   const canSelect = leadership || curator;
+  const canSelectAccount = (a: Account) => leadership || canBulkChange(a, "approve", actorId, false, false, curator);
+  const selectableRows = rows.filter(canSelectAccount);
   const activeMasters = all.filter((a) => a.is_master && a.access_state === "active").length;
   const lastMaster = (a: Account) => a.is_master && a.access_state === "active" && activeMasters <= 1;
   const allowedBulk = (a: Account, kind: BulkAction) => canBulkChange(a, kind, actorId, leadership, master, curator) && (kind !== "suspend" || !lastMaster(a));
@@ -94,6 +99,20 @@ export default function ManagedAccounts() {
       toast.success(`Alteração registrada em ${data ?? 0} conta(s).`);
       setBulk(null); setSelected([]); await reload();
     } catch (error) { toast.error(getErrorMessage(error, "Não foi possível concluir a ação em massa.")); }
+    finally { setBusy(false); }
+  }
+
+  async function rejectRegistration(account: Account, reason: string) {
+    if (busy || account.id !== rejectionTarget?.id) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc("rbac_reject_registration", { p_target: account.id, p_reason: reason, p_confirmed: true });
+      if (error) throw error;
+      setRejectId(null);
+      setSelected((ids) => ids.filter((id) => id !== account.id));
+      toast.success("Cadastro recusado. A conta ficou inativa.");
+      await Promise.all([reload(), qc.invalidateQueries({ queryKey: ["divulgador-requests"] }), qc.invalidateQueries({ queryKey: ["commercial-promoters"] })]);
+    } catch (error) { toast.error(getErrorMessage(error, "Não foi possível recusar o cadastro.")); }
     finally { setBusy(false); }
   }
 
@@ -120,7 +139,7 @@ export default function ManagedAccounts() {
     <SectionHeader title="Central de Usuários" subtitle="Consulte cadastros, perfis de acesso e o histórico de cada conta." rightElement={<div className="flex flex-wrap gap-2">
       {leadership && <><Button asChild variant="outline" size="sm"><Link to={ROUTES.ADMIN_AUDIT}>Logs de Auditoria</Link></Button><CreateUserDialog key={actorId} isMaster={master} onCreated={reload} /></>}
     </div>} />
-    {curator && !leadership && <p className="rounded-lg border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">Para aprovar cadastros, selecione as contas na tabela e clique em Aprovar.</p>}
+    {curator && !leadership && <p className="rounded-lg border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">Na aba Cadastrados, selecione as contas para aprovar ou clique em Recusar na linha de um cadastro pendente.</p>}
     <section className="space-y-4 rounded-xl border bg-card p-4" aria-label="Filtros da Central de Usuários">
       {pendingOnly && <div className="flex items-center gap-3"><Badge variant="secondary">Cadastros pendentes</Badge><Button variant="ghost" size="sm" onClick={() => { setParams({ tab: "registered" }); resetPage(); }}>Mostrar todos os cadastrados</Button></div>}
       <Tabs value={tab} onValueChange={(value) => { setParams(value === "all" ? {} : { tab: value }); resetPage(); }}>
@@ -147,18 +166,22 @@ export default function ManagedAccounts() {
         </div>
       </div>
       <div className="rounded-xl border bg-card"><Table>
-        <TableHeader className="bg-muted/40"><TableRow>{canSelect && <TableHead><Checkbox aria-label="Selecionar usuários desta página" checked={rows.length > 0 && (rows.every((a) => selected.includes(a.id)) || (rows.some((a) => selected.includes(a.id)) && "indeterminate"))} onCheckedChange={(checked) => setSelected((ids) => checked === true ? [...new Set([...ids, ...rows.map((a) => a.id)])] : ids.filter((id) => !rows.some((a) => a.id === id)))} /></TableHead>}{columns.map((column) => <TableHead key={column} className="whitespace-nowrap">{column}</TableHead>)}<TableHead>Ações</TableHead></TableRow></TableHeader>
+        <TableHeader className="bg-muted/40"><TableRow>{canSelect && <TableHead><Checkbox aria-label="Selecionar usuários elegíveis desta página" disabled={!selectableRows.length} checked={selectableRows.length > 0 && (selectableRows.every((a) => selected.includes(a.id)) || (selectableRows.some((a) => selected.includes(a.id)) && "indeterminate"))} onCheckedChange={(checked) => setSelected((ids) => checked === true ? [...new Set([...ids, ...selectableRows.map((a) => a.id)])] : ids.filter((id) => !selectableRows.some((a) => a.id === id)))} /></TableHead>}{columns.map((column) => <TableHead key={column} className="whitespace-nowrap">{column}</TableHead>)}<TableHead>Ações</TableHead></TableRow></TableHeader>
         <TableBody>{rows.length === 0 && <TableRow><TableCell className="py-12 text-center text-muted-foreground" colSpan={columns.length + (canSelect ? 2 : 1)}>Nenhum usuário encontrado.</TableCell></TableRow>}{rows.map((a) => <TableRow key={a.id}>
-          {canSelect && <TableCell><Checkbox aria-label={`Selecionar ${accountName(a)}`} checked={selected.includes(a.id)} onCheckedChange={(checked) => setSelected((ids) => checked === true ? [...ids, a.id] : ids.filter((id) => id !== a.id))} /></TableCell>}
+          {canSelect && <TableCell>{canSelectAccount(a) && <Checkbox aria-label={`Selecionar ${accountName(a)}`} checked={selected.includes(a.id)} onCheckedChange={(checked) => setSelected((ids) => checked === true ? [...ids, a.id] : ids.filter((id) => id !== a.id))} />}</TableCell>}
           <TableCell className="min-w-36 font-medium">{accountName(a)}</TableCell><TableCell className="min-w-36 break-all"><p>{a.email || "—"}</p>{a.phone && <p className="text-xs text-muted-foreground">{a.phone}</p>}</TableCell><TableCell>{accountProfile(a)}</TableCell><TableCell>{accountSubprofile(a) || "—"}</TableCell>
           <TableCell><Badge variant={a.access_state === "active" ? "default" : "outline"}>{accountStatuses[a.access_state]}</Badge></TableCell><TableCell>{a.vip ? <Badge variant="secondary">VIP</Badge> : "—"}</TableCell><TableCell className="whitespace-nowrap">{a.source}</TableCell><TableCell className="whitespace-nowrap">{formatAccountDate(a.created_at)}</TableCell><TableCell className="whitespace-nowrap">{formatAccountDate(a.last_sign_in_at)}</TableCell>
-          <TableCell><Button size="sm" variant="outline" onClick={() => setDetailId(a.id)}>Abrir ficha</Button></TableCell>
+          <TableCell><div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => setDetailId(a.id)}>Abrir ficha</Button>
+            {tab === "registered" && canRejectRegistration(a, actorId, leadership || curator) && <Button size="sm" variant="outline" disabled={busy} onClick={() => setRejectId(a.id)}>Recusar</Button>}
+          </div></TableCell>
         </TableRow>)}</TableBody>
       </Table></div>
       {lastPage > 0 && <div className="flex items-center justify-end gap-3 text-sm"><Button size="sm" variant="outline" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Anterior</Button><span>{currentPage + 1} de {lastPage + 1}</span><Button size="sm" variant="outline" disabled={currentPage >= lastPage} onClick={() => setPage(currentPage + 1)}>Próxima</Button></div>}
     </section>
     {detail && !action && <AccountHistoryDialog account={detail} actorId={actorId} leadership={leadership} canManage={leadership && canChangeAccount(detail, actorId, master)} lastMaster={lastMaster(detail)} onAction={(kind) => setAction({ account: detail, kind })} onClose={() => setDetailId(null)} />}
     {action && leadership && <AccountActionDialog account={action.account} kind={action.kind} master={master} onClose={() => setAction(null)} onSaved={reload} />}
+    {rejectionTarget && <RejectRegistrationDialog key={rejectionTarget.id} name={accountName(rejectionTarget)} busy={busy} onClose={() => setRejectId(null)} onConfirm={(reason) => void rejectRegistration(rejectionTarget, reason)} />}
     <Dialog open={!!bulk} onOpenChange={(open) => { if (!open && !busy) setBulk(null); }}>
       {bulk && <DialogContent><DialogHeader><DialogTitle>{bulkLabels[bulk]} em massa</DialogTitle><DialogDescription>{picked.filter((a) => allowedBulk(a, bulk)).length} de {picked.length} conta(s) selecionada(s) serão alteradas. As demais não são elegíveis para esta ação.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setBulk(null)}>Cancelar</Button><Button disabled={busy || !picked.some((a) => allowedBulk(a, bulk))} onClick={() => void runBulk(bulk)}>{busy ? "Registrando…" : "Confirmar"}</Button></DialogFooter></DialogContent>}
     </Dialog>

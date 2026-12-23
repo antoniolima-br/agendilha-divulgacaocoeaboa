@@ -68,7 +68,7 @@ describe('Logs de Auditoria', () => {
     expect(screen.getByText('Usuário removido')).toBeInTheDocument();
     expect(screen.getByText('Sistema / Usuário removido')).toBeInTheDocument();
     expect(screen.getByText('event archived')).toBeInTheDocument();
-    expect(logSelect).toHaveBeenCalledWith('id, actor_id, action, resource_type, resource_id, created_at, previous_value, new_value');
+    expect(logSelect).toHaveBeenCalledWith('id, actor_id, action, resource_type, resource_id, created_at, previous_value, new_value, reason');
     expect(order).toHaveBeenCalledWith('created_at', { ascending: false });
     expect(limit).toHaveBeenCalledWith(100);
     expect(inProfiles).toHaveBeenCalledWith('user_id', ['account-1', 'missing-actor']);
@@ -94,6 +94,24 @@ describe('Logs de Auditoria', () => {
     expect(screen.getByText(/"comercial"/)).toBeInTheDocument();
     expect(screen.getByText(/"financeiro"/)).toBeInTheDocument();
     expect(filterByActor).not.toHaveBeenCalled();
+  });
+
+  it('exibe o motivo da recusa junto ao autor, à conta afetada e aos valores da auditoria', async () => {
+    limit.mockResolvedValue({ data: [{
+      ...logBase, id: 'recusa-1', actor_id: 'curadoria-1', action: 'cadastro recusado', resource_type: 'users', resource_id: 'conta-afetada',
+      previous_value: { access_state: 'pending' }, new_value: { access_state: 'inactive' }, reason: 'Dados do cadastro inconsistentes.',
+    }], error: null });
+    inProfiles.mockResolvedValue({ data: [{ user_id: 'curadoria-1', responsible_name: 'Equipe de Curadoria' }], error: null });
+
+    renderPage();
+
+    expect(await screen.findByText('Cadastro recusado')).toBeInTheDocument();
+    expect(screen.getByText('Equipe de Curadoria')).toBeInTheDocument();
+    expect(screen.getByText('conta-afetada')).toBeInTheDocument();
+    expect(screen.getByText(/"pending"/)).toBeInTheDocument();
+    expect(screen.getByText(/"inactive"/)).toBeInTheDocument();
+    expect(screen.getByText('Dados do cadastro inconsistentes.')).toBeInTheDocument();
+    expect(screen.getByText(new Date(logBase.created_at).toLocaleString('pt-BR'))).toBeInTheDocument();
   });
 
   it('não consulta perfis quando os registros não têm autor identificado', async () => {

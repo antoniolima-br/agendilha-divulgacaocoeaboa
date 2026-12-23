@@ -2846,6 +2846,7 @@ export type Database = {
       rbac_central_export: { Args: { p_ids: string[] }; Returns: number }
       rbac_central_history: { Args: { p_target: string }; Returns: Json }
       rbac_list_users: { Args: never; Returns: Json }
+      rbac_reject_registration: { Args: { p_target: string; p_reason: string; p_confirmed: boolean }; Returns: undefined }
       rbac_staff: { Args: { p_id: string }; Returns: boolean }
       is_promotor: { Args: { _user_id: string }; Returns: boolean }
       owns_artist_media_path: { Args: { _name: string }; Returns: boolean }

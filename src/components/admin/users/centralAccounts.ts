@@ -27,6 +27,7 @@ export type AccountHistory = {
   changes: (HistoryEntry & { actor_name: string | null; previous_value: Json; new_value: Json })[] | null;
 };
 export type AccountAction = "edit" | "assign_role" | "deactivate" | "reactivate";
+export const rejectionReasonLimit = 500;
 export type BulkAction = "approve" | "suspend" | "vip_add" | "vip_remove";
 export const bulkLabels: Record<BulkAction, string> = { approve: "Aprovar", suspend: "Suspender", vip_add: "Marcar VIP", vip_remove: "Remover VIP" };
 const subprofiles: Record<string, string> = { curadoria: "Curadoria", financeiro: "Financeiro", marketing: "MKT", comercial: "Comercial", administracao: "Administração", desenvolvimento: "Desenvolvimento" };
@@ -63,14 +64,20 @@ export function canChangeAccount(account: Account, actorId: string, master: bool
 }
 export function canBulkChange(account: Account, action: BulkAction, actorId: string, leadership: boolean, master: boolean, curator: boolean) {
   if (!canChangeAccount(account, actorId, master)) return false;
-  if (action === "approve") return (leadership || (curator && !account.is_admin)) &&
-    (account.access_state === "pending" || (account.access_state === "active" && account.pending_request));
+  if (action === "approve") return leadership
+    ? account.access_state === "pending" || (account.access_state === "active" && account.pending_request)
+    : curator && isPendingRegistration(account);
   if (!leadership) return false;
   if (action === "suspend") return account.access_state === "pending" || account.access_state === "active";
   return action === "vip_add" ? !account.vip : account.vip;
 }
 
+export function canRejectRegistration(account: Account, actorId: string, canReview: boolean) {
+  return !!actorId && canReview && account.id !== actorId && isPendingRegistration(account);
+}
+
 const activityLabels: Record<string, string> = {
+  "cadastro recusado": "Cadastro recusado",
   approved: "Solicitação aprovada", rejected: "Solicitação recusada", invite_cancelled: "Convite cancelado",
   account_created: "Conta criada", account_approve: "Cadastro aprovado", account_edit: "Dados editados",
   account_assign_role: "Perfil alterado", account_suspend: "Conta suspensa", account_deactivate: "Conta desativada",
