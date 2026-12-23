@@ -85,10 +85,13 @@ export default function CadastroPromotor() {
       <Card className="p-5 sm:p-6">
         <form onSubmit={submit} className="space-y-4">
           <div className="space-y-2"><Label htmlFor="reg-name">Nome</Label><Input id="reg-name" name="name" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" required maxLength={120} /></div>
-          <div className="space-y-2"><Label htmlFor="reg-phone">Celular</Label><Input id="reg-phone" name="phone" type="tel" autoComplete="tel" required value={phone} onChange={(event) => setPhone(maskBrPhone(event.target.value))} placeholder="(21) 98765-4321" /></div>
+          <div className="space-y-2"><Label htmlFor="reg-phone">Celular</Label>
+            <Input id="reg-phone" name="phone" type="tel" autoComplete="tel" required value={phone} onChange={(event) => setPhone(maskBrPhone(event.target.value))} placeholder="(21) 98765-4321" aria-describedby="reg-phone-hint" />
+            <p id="reg-phone-hint" className="text-sm text-muted-foreground">Use este número para entrar. Você não precisa receber um código para criar a conta.</p>
+          </div>
           <div className="space-y-2"><Label htmlFor="reg-password">Senha</Label>
             <PasswordInput id="reg-password" name="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={72} aria-describedby="reg-password-hint" />
-            <p id="reg-password-hint" className="text-sm text-muted-foreground">Use pelo menos 6 caracteres.</p>
+            <p id="reg-password-hint" className="text-sm text-muted-foreground">Use pelo menos 6 caracteres. Não precisa misturar letras maiúsculas, minúsculas ou símbolos.</p>
           </div>
           <div className="space-y-2"><Label htmlFor="reg-password-confirmation">Confirme a senha</Label>
             <PasswordInput id="reg-password-confirmation" name="passwordConfirmation" autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required maxLength={72}

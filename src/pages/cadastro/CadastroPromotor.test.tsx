@@ -52,14 +52,16 @@ describe("Cadastro de divulgador sem código no celular", () => {
     ["/cadastro/divulgador?redirect=%2Fenviar-evento", "Enviar evento"],
   ])("cria a conta com celular e entra sem código a partir de %s", async (path, heading) => {
     const updateAuth = openForm(path);
-    expect(screen.queryByText(/enviar código|confirme seu celular/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /enviar código/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/código|e-mail/i)).not.toBeInTheDocument();
-    fillForm("+55 (21) 98765-4321");
+    expect(screen.getByLabelText("Celular")).toHaveAccessibleDescription(/não precisa receber um código/i);
+    expect(screen.getByLabelText("Senha", { exact: true })).toHaveAccessibleDescription(/pelo menos 6 caracteres/i);
+    fillForm("+55 (21) 98765-4321", "582049");
     expect(submitButton()).toBeEnabled();
     fireEvent.click(submitButton());
     expect(await screen.findByRole("status")).toHaveTextContent("Entrando na sua conta");
     expect(register).toHaveBeenCalledTimes(1);
-    expect(register).toHaveBeenCalledWith({ action: "register", name: "Maria da Silva", phone: "21987654321", password: "abcdef", accepted: true });
+    expect(register).toHaveBeenCalledWith({ action: "register", name: "Maria da Silva", phone: "21987654321", password: "582049", accepted: true });
     expect(screen.queryByLabelText(/código/i)).not.toBeInTheDocument();
     auth.user = { id: "divulgador" };
     updateAuth();
