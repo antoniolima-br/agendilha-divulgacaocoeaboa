@@ -30,6 +30,7 @@ export default defineConfig(({ mode }) => ({
         // see new builds immediately instead of being stuck on an old shell.
         globPatterns: ['**/*.{js,css,ico,png,svg,jpg,jpeg,webp}'],
         cleanupOutdatedCaches: true,
+        importScripts: ['clear-private-api-cache.js'],
         // Prompt mode: don't auto-skip — wait for the user to click "Atualizar".
         clientsClaim: false,
         skipWaiting: false,
@@ -73,18 +74,6 @@ export default defineConfig(({ mode }) => ({
               cacheableResponse: {
                 statuses: [0, 200],
               },
-            },
-          },
-          {
-            urlPattern: ({ url }) => url.origin === 'https://xwuyzqahfoyhdbmtspwf.supabase.co',
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'supabase-api-cache',
-              expiration: {
-                maxEntries: 50,
-                maxAgeSeconds: 60 * 60 * 24, // 24 hours
-              },
-              networkTimeoutSeconds: 5,
             },
           },
         ],

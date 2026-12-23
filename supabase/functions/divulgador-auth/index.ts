@@ -167,9 +167,17 @@ Deno.serve(async (request) => {
       console.error("divulgador registration activation failed", activationError.code);
       return reply({ error: "Seu cadastro foi salvo, mas o acesso ainda não foi liberado. Entre em contato com o suporte para concluir." }, 503);
     }
-    const { data } = await client.auth.signInWithPassword({ email, password });
+    const { data, error: signInError } = await client.auth.signInWithPassword({ email, password });
     const session = data.session;
-    return reply({ registered: true, session: session ? { access_token: session.access_token, refresh_token: session.refresh_token } : null });
+    if (signInError || !session?.access_token || !session.refresh_token) {
+      // The account and pending request are already saved. Never ask the user to register again.
+      console.warn("divulgador registration automatic sign-in failed", {
+        code: signInError ? safeDependencyCode(signInError.code) : "missing_auth_session",
+        status: signInError?.status,
+      });
+      return reply({ registered: true, session: null });
+    }
+    return reply({ registered: true, session: { access_token: session.access_token, refresh_token: session.refresh_token } });
   } catch (failure) {
     if (loginStage) {
       const code = failure && typeof failure === "object" && "code" in failure ? failure.code : undefined;
