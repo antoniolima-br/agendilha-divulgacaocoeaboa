@@ -10,7 +10,7 @@ const { register, auth } = vi.hoisted(() => ({
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => auth }));
 vi.mock("@/lib/divulgadorAuth", () => ({ callDivulgadorAuth: register }));
 
-function fillForm(path = "/cadastro/divulgador") {
+function openForm(path = "/cadastro/divulgador") {
   const page = () => (
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -22,89 +22,89 @@ function fillForm(path = "/cadastro/divulgador") {
     </MemoryRouter>
   );
   const view = render(page());
-  fireEvent.change(screen.getByLabelText("Seu nome"), { target: { value: "Maria da Silva" } });
-  fireEvent.change(screen.getByLabelText("WhatsApp com DDD"), { target: { value: "21987654321" } });
-  fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "maria@example.com" } });
-  fireEvent.change(screen.getByLabelText("Tipo de divulgador"), { target: { value: "artista" } });
-  fireEvent.change(screen.getByLabelText("Nome do negócio ou projeto"), { target: { value: "Projeto da Maria" } });
-  fireEvent.change(screen.getByLabelText("Crie uma senha"), { target: { value: "abcdef" } });
-  fireEvent.change(screen.getByLabelText("Confirme sua senha"), { target: { value: "abcdef" } });
-  fireEvent.click(screen.getByRole("checkbox"));
   return () => view.rerender(page());
 }
 
-function submit() {
-  fireEvent.submit(screen.getByRole("button", { name: "Criar conta e entrar" }).closest("form")!);
+function fillForm(phone = "21987654321", password = "abcdef", confirmation = password) {
+  fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Maria da Silva" } });
+  fireEvent.change(screen.getByLabelText("Celular"), { target: { value: phone } });
+  fireEvent.change(screen.getByLabelText("Senha", { exact: true }), { target: { value: password } });
+  fireEvent.change(screen.getByLabelText("Confirme a senha"), { target: { value: confirmation } });
 }
 
-describe("Cadastro de divulgador", () => {
+const submitButton = () => screen.getByRole("button", { name: "Criar conta", exact: true });
+
+describe("Cadastro de divulgador sem código no celular", () => {
   beforeEach(() => {
     auth.user = null;
     register.mockReset().mockResolvedValue({ signedIn: true });
   });
 
-  it("explica em /divulgar que o Canal VIP não exige conta", () => {
-    fillForm("/divulgar");
-    expect(screen.getByText("A conta é só para quem quer divulgar.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Entre no Canal VIP" }).getAttribute("href")).toBe("/#canal-vip");
-    expect(screen.getByText(/só com seu WhatsApp, sem criar conta/)).toBeTruthy();
+  it("mantém o Canal VIP separado e o link de volta para o login", () => {
+    openForm("/divulgar");
+    expect(screen.getByRole("link", { name: "Entre no Canal VIP" })).toHaveAttribute("href", "/#canal-vip");
+    expect(screen.getByRole("link", { name: "Voltar para o login" })).toHaveAttribute("href", "/auth?redirect=%2Fdivulgador%2Fstatus");
+    expect(submitButton()).toBeDisabled();
   });
 
   it.each([
     ["/cadastro/divulgador", "Status da divulgação"],
     ["/cadastro/divulgador?redirect=%2Fenviar-evento", "Enviar evento"],
-  ])("aceita senha de seis letras e entra automaticamente a partir de %s", async (path, heading) => {
-    const updateAuth = fillForm(path);
-    expect(screen.getByText("Use uma senha fácil de lembrar. Mínimo de 6 caracteres.")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Bairro"), { target: { value: "Ilha do Governador" } });
-    submit();
-    expect((await screen.findByRole("status")).textContent).toContain("Entrando na sua conta");
+  ])("cria a conta com celular e entra sem código a partir de %s", async (path, heading) => {
+    const updateAuth = openForm(path);
+    expect(screen.queryByText(/enviar código|confirme seu celular/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/código|e-mail/i)).not.toBeInTheDocument();
+    fillForm("+55 (21) 98765-4321");
+    expect(submitButton()).toBeEnabled();
+    fireEvent.click(submitButton());
+    expect(await screen.findByRole("status")).toHaveTextContent("Entrando na sua conta");
     expect(register).toHaveBeenCalledTimes(1);
-    expect(register).toHaveBeenCalledWith({ action: "register", name: "Maria da Silva", email: "maria@example.com", phone: "21987654321", kind: "artista", project: "Projeto da Maria", city: "", neighborhood: "Ilha do Governador", password: "abcdef", accepted: true });
-    expect(screen.queryByLabelText("Senha cadastrada")).toBeNull();
-    expect(screen.queryByText(/código/i)).toBeNull();
-    expect(screen.queryByText(/(?:verifique|confirme) seu e-mail/i)).toBeNull();
+    expect(register).toHaveBeenCalledWith({ action: "register", name: "Maria da Silva", phone: "21987654321", password: "abcdef", accepted: true });
+    expect(screen.queryByLabelText(/código/i)).not.toBeInTheDocument();
     auth.user = { id: "divulgador" };
     updateAuth();
-    expect(await screen.findByRole("heading", { name: heading })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
   });
 
-  it("oferece login com senha se não conseguir abrir a sessão automaticamente", async () => {
+  it("oferece login com celular e senha se a sessão não abrir automaticamente", async () => {
     register.mockResolvedValueOnce({ signedIn: false });
+    openForm();
     fillForm();
-    fireEvent.change(screen.getByLabelText("Cidade"), { target: { value: "Rio de Janeiro" } });
-    submit();
-    expect(await screen.findByText(/Não conseguimos entrar automaticamente/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Entrar" }).getAttribute("href")).toBe("/auth?redirect=%2Fdivulgador%2Fstatus");
-    expect(screen.queryByLabelText("Senha cadastrada")).toBeNull();
+    fireEvent.click(submitButton());
+    expect(await screen.findByText(/Não conseguimos entrar automaticamente/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Voltar para o login" })).toHaveAttribute("href", "/auth?redirect=%2Fdivulgador%2Fstatus");
   });
 
-  it.each(["abcdef ", "abcdeF", ""])("bloqueia o envio quando a confirmação é %j", (confirmation) => {
-    fillForm();
-    fireEvent.change(screen.getByLabelText("Cidade"), { target: { value: "Rio de Janeiro" } });
-    const field = screen.getByLabelText("Confirme sua senha");
-    fireEvent.change(field, { target: { value: confirmation } });
-    submit();
-    expect(screen.getByRole("alert").textContent).toBe("As senhas não coincidem");
-    expect(field.getAttribute("aria-invalid")).toBe("true");
+  it.each(["abcdef ", "abcdeF"])("bloqueia o envio quando as senhas diferem (%j)", (confirmation) => {
+    openForm();
+    fillForm("21987654321", "abcdef", confirmation);
+    expect(submitButton()).toBeDisabled();
+    fireEvent.submit(submitButton().closest("form")!);
+    expect(screen.getByRole("alert")).toHaveTextContent("As senhas não coincidem");
+    expect(screen.getByLabelText("Confirme a senha")).toHaveAttribute("aria-invalid", "true");
     expect(register).not.toHaveBeenCalled();
   });
 
-  it("rejeita uma senha com menos de seis caracteres antes de enviar", () => {
-    fillForm();
-    fireEvent.change(screen.getByLabelText("Cidade"), { target: { value: "Rio de Janeiro" } });
-    fireEvent.change(screen.getByLabelText("Crie uma senha"), { target: { value: "abcde" } });
-    fireEvent.change(screen.getByLabelText("Confirme sua senha"), { target: { value: "abcde" } });
-    submit();
-    expect(screen.getByRole("alert").textContent).toBe("A senha precisa de pelo menos 6 caracteres.");
+  it("bloqueia o envio até preencher a confirmação", () => {
+    openForm();
+    fillForm("21987654321", "abcdef", "");
+    expect(submitButton()).toBeDisabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("valida o formato do celular sem enviar nada para um número inválido", () => {
+    openForm();
+    fillForm("2133334444");
+    fireEvent.click(submitButton());
+    expect(screen.getByRole("alert")).toHaveTextContent("Use o celular com 9 na frente");
     expect(register).not.toHaveBeenCalled();
   });
 
-  it("pede cidade ou bairro antes de chamar o servidor", () => {
-    register.mockClear();
-    fillForm();
-    submit();
-    expect(screen.getByRole("alert").textContent).toBe("Informe sua cidade ou seu bairro.");
+  it("mantém o mínimo de seis caracteres exigido pela autenticação", () => {
+    openForm();
+    fillForm("21987654321", "abcde");
+    fireEvent.click(submitButton());
+    expect(screen.getByRole("alert")).toHaveTextContent("A senha precisa de pelo menos 6 caracteres.");
     expect(register).not.toHaveBeenCalled();
   });
 });

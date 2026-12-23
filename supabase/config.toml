@@ -8,6 +8,10 @@ password_requirements = ""
 [auth.email]
 enable_confirmations = false
 
+[auth.sms]
+enable_signup = false
+enable_confirmations = false
+
 [functions.pin-reset-password]
 verify_jwt = false
 

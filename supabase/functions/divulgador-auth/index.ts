@@ -117,16 +117,16 @@ Deno.serve(async (request) => {
       return replyLogin({ session: { access_token: data.session.access_token, refresh_token: data.session.refresh_token } }, 200);
     }
     const text = (key: string) => typeof payload[key] === "string" ? payload[key].trim() : "";
-    const name = text("name"), email = text("email").toLowerCase(), phone = text("phone");
-    const kind = text("kind"), project = text("project"), city = text("city"), neighborhood = text("neighborhood");
+    const name = text("name"), phone = text("phone");
     const password = typeof payload.password === "string" ? payload.password : "";
-    if (name.length < 2 || name.length > 120 || !project || project.length > 120 ||
-        (!city && !neighborhood) || city.length > 120 || neighborhood.length > 120 ||
-        !/^[1-9][0-9]9[0-9]{8}$/.test(phone) || /^(\d)\1+$/.test(phone) ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || email.endsWith("@phone.agendilha.app") ||
-        !["produtor", "comercio", "artista"].includes(kind) || payload.accepted !== true) {
-      return reply({ error: "Confira o nome, WhatsApp, e-mail, tipo, projeto, localização e aceite dos termos." }, 400);
+    if (name.length < 2 || name.length > 120 || payload.accepted !== true) {
+      return reply({ error: "Confira seu nome e os termos de uso." }, 400);
     }
+    if (!/^[1-9][0-9]9[0-9]{8}$/.test(phone) || /^(\d)\1+$/.test(phone)) {
+      return reply({ error: "Informe um celular válido com DDD." }, 400);
+    }
+    // Match the existing password login identifier without registering an Auth phone or sending messages.
+    const email = `55${phone}@phone.agendilha.app`;
     if (Array.from(password).length < 6) {
       return reply({ error: "Use uma senha de pelo menos 6 caracteres." }, 400);
     }
@@ -144,14 +144,14 @@ Deno.serve(async (request) => {
     });
     if (error || !created.user) {
       if (error?.code === "email_exists" || error?.code === "user_already_exists") {
-        return reply({ error: "Não foi possível criar a conta com esse e-mail. Tente entrar ou recuperar a senha." }, 409);
+        return reply({ error: "Não foi possível cadastrar esse celular. Confira o número ou tente entrar." }, 409);
       }
       if (error?.code === "weak_password") return reply({ error: "A configuração atual do site não aceitou esta senha. Tente outra." }, 400);
       return reply({ error: "Não foi possível criar a conta. Tente de novo em instantes." }, 503);
     }
     const { error: profileError } = await admin.rpc("finish_divulgador_registration", {
-      p_user: created.user.id, p_phone: phone, p_email: email, p_name: name, p_kind: kind, p_project: project,
-      p_city: city, p_neighborhood: neighborhood,
+      p_user: created.user.id, p_phone: phone, p_email: email, p_name: name, p_kind: null, p_project: null,
+      p_city: "", p_neighborhood: "",
     });
     if (profileError) {
       // Only roll back the newly created account; never touch an existing account.
