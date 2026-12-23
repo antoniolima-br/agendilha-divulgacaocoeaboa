@@ -32,13 +32,13 @@ const MAX_LEN = 1500;
 
 export default function AdminWhatsAppTemplates() {
   const { user } = useAuth();
-  const { hasPermission, loading: permsLoading } = useAppPermissions();
+  const { hasArea, loading: permsLoading } = useAppPermissions();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<Kind | null>(null);
   const [bodies, setBodies] = useState<Record<Kind, string>>({ approved: "", rejected: "" });
   const [original, setOriginal] = useState<Record<Kind, string>>({ approved: "", rejected: "" });
 
-  const canManage = hasPermission("events.read"); // admin or master
+  const canManage = hasArea("marketing");
 
   useEffect(() => {
     if (!canManage) return;

@@ -189,6 +189,20 @@ export const sidebarConfig: SidebarSection[] = [
         roles: ["admin", "master"]
       },
       {
+        id: "newsletter_admin",
+        label: "Inscritos na Newsletter",
+        path: ROUTES.ADMIN_NEWSLETTER,
+        icon: Users,
+        roles: ["admin", "master"]
+      },
+      {
+        id: "artists_admin",
+        label: "Artistas (gestão)",
+        path: ROUTES.ADMIN_ARTISTS,
+        icon: Users,
+        roles: ["admin", "master"]
+      },
+      {
         id: "agenda_informa",
         label: "AgendIlha Informa",
         path: ROUTES.ADMIN_AGENDA_INFORMA,
@@ -211,10 +225,17 @@ export const sidebarConfig: SidebarSection[] = [
       },
       {
         id: "configuracoes_admin",
-        label: "Configurações",
+        label: "Configurações técnicas",
         path: ROUTES.ADMIN_CONFIGURACOES,
         icon: Settings2,
-        roles: ["admin", "master"]
+        roles: ["master"]
+      },
+      {
+        id: "collaborators_admin",
+        label: "Permissões de colaboradores",
+        path: ROUTES.ADMIN_COLLABORATORS,
+        icon: Shield,
+        roles: ["master"]
       },
       {
         id: "atrativos_admin",
@@ -245,11 +266,11 @@ export const sidebarConfig: SidebarSection[] = [
     roles: ["admin", "master"],
     items: [
       { 
-        id: "admin_dashboard", 
-        label: "Dashboard Admin", 
-        path: ROUTES.ADMIN_EVENTS, 
-        icon: LayoutDashboard, 
-        roles: ["admin"] 
+        id: "admin_dashboard",
+        label: "Relatórios",
+        path: ROUTES.ADMIN_REPORTS,
+        icon: LayoutDashboard,
+        roles: ["master"]
       },
       { 
         id: "master_panel", 

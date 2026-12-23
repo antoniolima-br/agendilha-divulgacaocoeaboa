@@ -420,24 +420,21 @@ export default function Header({ onMobileMenuToggle }: { onMobileMenuToggle?: ()
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
 
-                  {/* Admin & Master: Eventos */}
-                  {(isAdmin || isMaster) && (
+                  {perms.hasArea("curadoria") && (
                     <DropdownMenuItem onClick={() => navigate("/admin/events")} className="cursor-pointer">
                       <CalendarDays className="h-4 w-4 mr-2 text-primary" />
                       Eventos
                     </DropdownMenuItem>
                   )}
 
-                  {/* Master only: Usuários */}
-                  {isMaster && (
+                  {perms.hasArea("governanca") && (
                     <DropdownMenuItem onClick={() => navigate("/admin/users")} className="cursor-pointer">
                       <Users className="h-4 w-4 mr-2 text-primary" />
                       Usuários
                     </DropdownMenuItem>
                   )}
 
-                  {/* Master only: Ranking */}
-                  {isMaster && (
+                  {perms.hasArea("governanca") && (
                     <DropdownMenuItem onClick={() => navigate("/ranking")} className="cursor-pointer">
                       <Trophy className="h-4 w-4 mr-2 text-secondary" />
                       Ranking

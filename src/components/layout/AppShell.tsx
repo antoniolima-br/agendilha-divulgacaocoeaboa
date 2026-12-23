@@ -5,7 +5,7 @@ import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAppPermissions } from "@/hooks/usePermissions";
-import { useDivulgadorManagementAccess } from "@/hooks/useAppPermissions";
+import { useAdminAreaAccess } from "@/hooks/useAdminAreaAccess";
 import { cn } from "@/lib/utils";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { useLocation } from "react-router-dom";
@@ -36,13 +36,12 @@ export function AppShell({
 }: AppShellProps) {
   const isMobile = useIsMobile();
   const { user } = useAuth();
-  const { isAdmin, isMaster, isSenior, isPromoter } = useAppPermissions();
+  const { isPromoter } = useAppPermissions();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
 
-  const divulgadorAccess = useDivulgadorManagementAccess();
-  const canManageDivulgadores = divulgadorAccess.data === true && !divulgadorAccess.isError;
-  const effectiveShowSidebar = showSidebar || isAdmin || isMaster || isSenior || isPromoter || canManageDivulgadores;
+  const areaAccess = useAdminAreaAccess();
+  const effectiveShowSidebar = showSidebar || isPromoter || (!areaAccess.isError && !!areaAccess.data?.length);
   
   // Close mobile menu when route changes
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { useAppPermissions as usePermissions } from "@/hooks/usePermissions";
+import { useAppPermissions } from "@/hooks/useAppPermissions";
 import { Navigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -40,9 +40,9 @@ const emptyForm = {
 };
 
 export default function AdminCollaborators() {
-  const { user, isAdmin, loading: authLoading } = useAuth();
-  const perms = usePermissions();
-  const hasAccess = isAdmin || (perms.loaded && perms.canApprove);
+  const { user, loading: authLoading } = useAuth();
+  const { hasArea, loading: permissionsLoading } = useAppPermissions();
+  const hasAccess = !!user && hasArea("tecnica");
   const { data: collaborators = [], isLoading: loading } = useCollaborators(hasAccess);
   const upsert = useUpsertCollaborator();
   const remove_ = useDeleteCollaborator();
@@ -118,7 +118,7 @@ export default function AdminCollaborators() {
     }
   }
 
-  if (authLoading) return <LoadingState fullPage message="Carregando..." />;
+  if (authLoading || permissionsLoading) return <LoadingState fullPage message="Carregando..." />;
   if (!user || !hasAccess) return <Navigate to="/" replace />;
 
   const permissionLabels = [

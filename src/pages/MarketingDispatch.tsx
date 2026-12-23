@@ -14,13 +14,10 @@ import { MarketingResults } from "@/components/marketing/MarketingResults";
 import { VipAudience } from "@/components/marketing/VipAudience";
 import { channelLabels, marketingRpc, statusLabels, type Workspace } from "@/data/marketingDispatch";
 import { ROUTES } from "@/routes/config";
-import { useAppPermissions } from "@/hooks/useAppPermissions";
 
 export default function MarketingDispatch() {
   const { user } = useAuth();
-  const { isSenior, loading } = useAppPermissions();
-  if (loading) return <LoadingState message="Verificando permissões…" />;
-  return user ? <WorkspacePanel key={`${user.id}:${isSenior}`} accountId={user.id} readOnly={isSenior} /> : null;
+  return user ? <WorkspacePanel key={user.id} accountId={user.id} readOnly={false} /> : null;
 }
 
 function WorkspacePanel({ accountId, readOnly }: { accountId: string; readOnly: boolean }) {

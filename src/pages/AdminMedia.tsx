@@ -22,14 +22,15 @@
  } from "@/components/ui/dialog";
  
   export default function AdminMedia() {
-    const { user, isAdmin, loading: authLoading } = useAuth();
-    const { isSenior, loading: permissionsLoading } = useAppPermissions();
+    const { user, loading: authLoading } = useAuth();
+    const { hasArea, loading: permissionsLoading } = useAppPermissions();
+    const canModerate = hasArea("curadoria");
     const queryClient = useQueryClient();
     const [selectedVideo, setSelectedVideo] = useState<string | null>(null);
  
    const { data: media, isLoading } = useQuery({
      queryKey: ["admin-pending-media", user?.id],
-     enabled: !!user && !permissionsLoading && (isAdmin || isSenior),
+     enabled: !!user && !permissionsLoading && canModerate,
      queryFn: async () => {
        const { data, error } = await supabase
          .from("artist_media")
@@ -51,7 +52,7 @@
  
     const moderateMutation = useMutation({
       mutationFn: async ({ id, status }: { id: string, status: 'approved' | 'rejected' }) => {
-        if (isSenior) throw new Error("Seu perfil permite visualizar, mas não alterar configurações do sistema.");
+        if (!canModerate) throw new Error("Sua conta não tem acesso à moderação de mídia.");
         const { error } = await supabase
           .from("artist_media")
           .update({ 
@@ -73,7 +74,7 @@
     });
  
    if (authLoading || permissionsLoading) return <LoadingState fullPage message="Verificando permissões..." />;
-   if (!user || (!isAdmin && !isSenior)) return <Navigate to="/" replace />;
+   if (!user || !canModerate) return <Navigate to="/" replace />;
 
    if (isLoading) return <LoadingState message="Carregando mídias..." />;
  

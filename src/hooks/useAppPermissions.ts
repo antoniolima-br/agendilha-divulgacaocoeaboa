@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { handleError } from "@/lib/error-handler";
+import { useAdminAreaAccess } from "@/hooks/useAdminAreaAccess";
 
 const ADMIN_PERMISSIONS: PermissionName[] = [
   "events.create",
@@ -171,26 +172,34 @@ export function useAppPermissions() {
     },
   });
 
-  const permissions = data?.permissions ?? new Set<PermissionName>();
+  const areaAccess = useAdminAreaAccess();
+  const areas = areaAccess.isError ? [] : areaAccess.data ?? [];
+  const permissions = new Set(data?.permissions);
+  if (areas.includes("curadoria")) {
+    ADMIN_PERMISSIONS.filter((permission) => permission.startsWith("events.")).forEach((permission) => permissions.add(permission));
+  }
   const roles = data?.roles ?? [];
   // Considera "loading" apenas enquanto não temos a primeira resposta.
   // Não bloquear por refetches em background — isso causava "flicker" e
   // intermitências no acesso ao Painel Master.
   const loading = !!userId && isLoading && !data;
 
-  const isMaster = roles.includes("master");
-  const hasPermission = (permission: PermissionName) => permissions.has(permission);
+  const hasArea = (area: (typeof areas)[number]) => areas.includes(area);
+  const isMaster = hasArea("tecnica");
+  const isSenior = hasArea("governanca") && !isMaster;
+  const isAdmin = !isSenior && hasArea("curadoria");
+  const hasPermission = (permission: PermissionName) =>
+    (permission.startsWith("events.") ? permissions.has(permission) && (hasArea("curadoria") || (!roles.includes("admin") && !roles.includes("master") && !roles.includes("senior"))) : hasArea("governanca"));
   const hasRole = (role: string) => roles.includes(role);
-  const isSenior = roles.includes("senior") && !isMaster;
-  const isAdmin = !isSenior && (roles.includes("admin") || isMaster);
   const isPromoter = !isSenior && roles.includes("promoter");
   const isCollaborator = !isSenior && (roles.includes("collaborator") || isAdmin);
 
   return {
     permissions,
     roles,
-    loading,
+    loading: loading || (!!userId && areaAccess.isPending),
     hasPermission,
+    hasArea,
     hasRole,
     isMaster,
     isSenior,

@@ -93,11 +93,11 @@ export default function AdminMaster() {
         </TabsList>
 
         <TabsContent value="intelligence" className="mt-0 focus-visible:outline-none">
-          <MasterPanel />
+          <MasterPanel showTechnical={isMaster} />
         </TabsContent>
 
         <TabsContent value="management" className="space-y-8 focus-visible:outline-none">
-          <AccessDiagnostics />
+          {isMaster && <AccessDiagnostics />}
           {loading ? (
             <LoadingState message="Calculando métricas de acesso..." />
           ) : (

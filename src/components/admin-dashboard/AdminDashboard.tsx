@@ -20,7 +20,7 @@ interface SeriesPoint { date: string; count: number }
 /** Par rótulo/valor vindo do RPC de estatísticas. */
 interface NamedCount { name: string; value: number }
 
-export function MasterPanel() {
+export function MasterPanel({ showTechnical = false }: { showTechnical?: boolean }) {
   const { user } = useAuth();
   const [filters, setFilters] = useState({
     period: "month",
@@ -121,7 +121,7 @@ export function MasterPanel() {
 
   return (
     <div className="space-y-12 animate-fade-in">
-      {dashboardData?.health && (
+      {showTechnical && dashboardData?.health && (
         <section>
           <SystemHealthBlock health={dashboardData.health} />
         </section>

@@ -12,7 +12,9 @@ import { useUserBadge } from "@/hooks/useUserBadge";
 import { useAccountRoleLabel } from "@/hooks/useAccountRoleLabel";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSubmissions } from "@/contexts/SubmissionContext";
-import { useAppPermissions, useDivulgadorManagementAccess } from "@/hooks/useAppPermissions";
+import { useAppPermissions } from "@/hooks/useAppPermissions";
+import { useAdminAreaAccess } from "@/hooks/useAdminAreaAccess";
+import { adminAreaForPath } from "@/routes/adminAccess";
 import { useSubmissionsCount } from "@/data";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -20,10 +22,7 @@ import { Button } from "@/components/ui/button";
 import logoCoeABoa from "@/assets/coeaboa-logo.webp";
 import { sidebarConfig, SidebarItem, Role } from "./layout/sidebarItems";
 import { ROUTES, routeExists } from "@/routes/config";
-import { useAdModerationAccess } from "@/data/useAds";
-import { useFinanceCreditAccess } from "@/data/useCreditAccount";
 import { useDivulgadorStatus } from "@/data/useDivulgadorStatus";
-import { useMarketingAccess } from "@/data/marketingDispatch";
 
 interface Props {
   onClose?: () => void;
@@ -54,29 +53,22 @@ export function SidebarMenu({ onClose }: Props) {
 
   const currentRole = getCurrentRole();
 
-  const { data: canModerateAds } = useAdModerationAccess();
   const { isDivulgador } = useDivulgadorStatus();
-  const financeAccess = useFinanceCreditAccess(user?.id);
-  const marketingAccess = useMarketingAccess(user?.id);
-  const filterItemsByRoleAndRoute = (items: SidebarItem[]) => {
-    return items.filter(item => {
-      if (item.id === "marketing_dispatch") return !!user && (isSenior || marketingAccess.data === true) && routeExists(item.path);
-      if (item.id === "anuncios_admin") return (isSenior || canModerateAds) && routeExists(item.path);
-      if (item.id === "promoter_wallet") return !!user && isDivulgador && routeExists(item.path);
-      if (item.id === "credit_reconciliation") return (isSenior || (!financeAccess.isError && financeAccess.data === true)) && routeExists(item.path);
-      const hasRole = item.roles.includes(currentRole);
-      if (!hasRole) return false;
-      return routeExists(item.path);
-    });
-  };
-
-  const divulgadorAccess = useDivulgadorManagementAccess();
+  const areaAccess = useAdminAreaAccess();
+  const areas = areaAccess.isError ? [] : areaAccess.data ?? [];
+  const filterItemsByRoleAndRoute = (items: SidebarItem[]) => items.filter(item => {
+    if (!routeExists(item.path)) return false;
+    const area = adminAreaForPath(item.path);
+    if (area) return !!user && areas.includes(area);
+    if (item.id === "promoter_wallet") return !!user && isDivulgador;
+    return item.roles.includes(currentRole);
+  });
   const filteredSections = sidebarConfig.map(section => ({
     ...section,
     items: filterItemsByRoleAndRoute(section.items)
   })).filter(section => section.items.length > 0);
 
-  if (user && divulgadorAccess.data === true && !divulgadorAccess.isError && routeExists(ROUTES.COMERCIAL_DIVULGADORES)) {
+  if (user && areas.includes("comercial") && routeExists(ROUTES.COMERCIAL_DIVULGADORES)) {
     filteredSections.unshift({
       id: "comercial",
       title: "Comercial",

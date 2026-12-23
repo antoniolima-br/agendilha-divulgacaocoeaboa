@@ -35,8 +35,9 @@ import { format, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
 export default function AdminReports() {
-  const { user, isAdmin, loading: authLoading } = useAuth();
-  const { isMaster, isSenior, loading: permsLoading } = useAppPermissions();
+  const { user, loading: authLoading } = useAuth();
+  const { hasArea, loading: permsLoading } = useAppPermissions();
+  const canReadReports = hasArea("governanca");
   const [search, setSearch] = useState("");
   const [neighborhoodFilter, setNeighborhoodFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("");
@@ -99,7 +100,7 @@ export default function AdminReports() {
   };
 
   if (authLoading || permsLoading) return <LoadingState fullPage message="Carregando..." />;
-  if (!user || (!isAdmin && !isMaster && !isSenior)) return <Navigate to="/" replace />;
+  if (!user || !canReadReports) return <Navigate to="/" replace />;
 
   return (
     <div className="space-y-8 max-w-6xl mx-auto px-4">

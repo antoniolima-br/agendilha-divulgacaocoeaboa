@@ -5,18 +5,16 @@ import { SidebarMenu } from "../SidebarMenu";
 import { BrowserRouter } from "react-router-dom";
 import * as useAppPermissionsModule from "@/hooks/useAppPermissions";
 import * as routeConfig from "@/routes/config";
-import { useAdModerationAccess } from "@/data/useAds";
+import type { AdminArea } from "@/routes/adminAccess";
 
-const { financeAccess, divulgadorStatus, accountRoleLabel, authUser } = vi.hoisted(() => ({
-  financeAccess: vi.fn(() => ({ data: false, isError: false })),
+const { areaAccess, divulgadorStatus, accountRoleLabel, authUser } = vi.hoisted(() => ({
+  areaAccess: vi.fn<() => { data: AdminArea[]; isError: boolean }>(() => ({ data: [], isError: false })),
   divulgadorStatus: vi.fn(() => ({ isDivulgador: false })),
   accountRoleLabel: vi.fn<() => string | null>(() => null),
   authUser: vi.fn<() => { id: string; email: string } | null>(() => ({ id: "123", email: "test@example.com" })),
 }));
 vi.mock("@/hooks/useAccountRoleLabel", () => ({ useAccountRoleLabel: accountRoleLabel }));
-vi.mock("@/data/useCreditAccount", () => ({ useFinanceCreditAccess: financeAccess }));
-vi.mock("@/data/useAds", () => ({ useAdModerationAccess: vi.fn() }));
-vi.mock("@/data/marketingDispatch", () => ({ useMarketingAccess: () => ({ data: false }) }));
+vi.mock("@/hooks/useAdminAreaAccess", () => ({ useAdminAreaAccess: areaAccess }));
 
 // Mock hooks
 vi.mock("@/data/useDivulgadorStatus", () => ({ useDivulgadorStatus: divulgadorStatus }));
@@ -65,9 +63,8 @@ describe("SidebarMenu", () => {
     vi.clearAllMocks();
     authUser.mockReturnValue({ id: "123", email: "test@example.com" });
     accountRoleLabel.mockReturnValue(null);
-    financeAccess.mockReturnValue({ data: false, isError: false });
+    areaAccess.mockReturnValue({ data: [], isError: false });
     divulgadorStatus.mockReturnValue({ isDivulgador: false });
-    vi.mocked(useAdModerationAccess).mockReturnValue({ data: false, isPending: false });
   });
 
   it("renders correctly for a regular user", () => {
@@ -160,7 +157,7 @@ describe("SidebarMenu", () => {
     vi.mocked(useAppPermissionsModule.useAppPermissions).mockReturnValue({
       isMaster: false, isAdmin, isPromoter: false,
     } as ReturnType<typeof useAppPermissionsModule.useAppPermissions>);
-    vi.mocked(useAdModerationAccess).mockReturnValue({ data: allowed, isPending: false });
+    areaAccess.mockReturnValue({ data: allowed ? ["curadoria"] : [], isError: false });
     renderSidebar();
     // The management link is a child of this expandable group.
     fireEvent.click(screen.getByRole("button", { name: /Anúncios e Destaques/i }));
@@ -168,7 +165,7 @@ describe("SidebarMenu", () => {
   });
 
   it.each([true, false])("checks the account area and finance access independently (%s)", (allowed) => {
-    financeAccess.mockReturnValue({ data: allowed, isError: false });
+    areaAccess.mockReturnValue({ data: allowed ? ["financeiro"] : [], isError: false });
     divulgadorStatus.mockReturnValue({ isDivulgador: !allowed });
     vi.mocked(routeConfig.routeExists).mockReturnValue(true);
     vi.mocked(useAppPermissionsModule.useAppPermissions).mockReturnValue({
@@ -191,15 +188,28 @@ describe("SidebarMenu", () => {
     vi.mocked(useAppPermissionsModule.useAppPermissions).mockReturnValue({
       isMaster: false, isAdmin: !allowed, isPromoter: false,
     } as ReturnType<typeof useAppPermissionsModule.useAppPermissions>);
-    vi.mocked(useAppPermissionsModule.useDivulgadorManagementAccess).mockReturnValue({
-      data: allowed, isError: false,
-    } as ReturnType<typeof useAppPermissionsModule.useDivulgadorManagementAccess>);
+    areaAccess.mockReturnValue({ data: allowed ? ["comercial"] : ["curadoria"], isError: false });
 
     renderSidebar();
 
     const link = screen.queryByRole("link", { name: "Gestão de Divulgadores" });
     if (allowed) expect(link).toHaveAttribute("href", routeConfig.ROUTES.COMERCIAL_DIVULGADORES);
     else expect(link).not.toBeInTheDocument();
+  });
+
+  it("mostra a operação e a governança ao Sênior sem mostrar configurações técnicas", () => {
+    vi.mocked(routeConfig.routeExists).mockReturnValue(true);
+    vi.mocked(useAppPermissionsModule.useAppPermissions).mockReturnValue({
+      isMaster: false, isSenior: true, isAdmin: false, isPromoter: false,
+    } as ReturnType<typeof useAppPermissionsModule.useAppPermissions>);
+    areaAccess.mockReturnValue({
+      data: ["comercial", "curadoria", "financeiro", "marketing", "governanca"], isError: false,
+    });
+
+    renderSidebar();
+    expect(screen.getByRole("link", { name: "Gestão de Usuários" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Gerenciar Eventos" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Configurações", exact: true })).not.toBeInTheDocument();
   });
 
   it("hides items whose routes do not exist", () => {

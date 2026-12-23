@@ -8,10 +8,11 @@ import { SubmissionProvider } from "@/contexts/SubmissionContext";
 import Header from "@/components/Header";
 import { Suspense, lazy } from "react";
 import { Loader2 } from "lucide-react";
-import { useAppPermissions, PermissionName } from "@/hooks/usePermissions";
+import { useAdminAreaAccess } from "@/hooks/useAdminAreaAccess";
+import { adminAreaForPath } from "@/routes/adminAccess";
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { SectionErrorBoundary } from "@/components/errors/SectionErrorBoundary";
-import { AppShell, SeniorReadOnlyNotice } from "@/components/layout/AppShell";
+import { AppShell } from "@/components/layout/AppShell";
 import { handleError } from "@/lib/error-handler";
 import { logger } from "@/lib/logger";
 import { ROUTES } from "@/routes/config";
@@ -138,22 +139,13 @@ const PageFallback = () => (
   </div>
 );
 
-export function ProtectedRoute({ 
-  children, 
-  requiredPermission,
-  masterOnly,
-  seniorView,
-}: { 
-  children: React.ReactNode; 
-  requiredPermission?: PermissionName;
-  masterOnly?: boolean;
-  seniorView?: React.ReactNode;
-}) {
+export function ProtectedRoute({ children, requireAdminArea = false }: { children: React.ReactNode; requireAdminArea?: boolean }) {
   const { user, loading: authLoading, mustChangePassword } = useAuth();
-  const { hasPermission, isMaster, isSenior, loading: permsLoading } = useAppPermissions();
   const location = useLocation();
-  
-  if (authLoading || permsLoading) {
+  const area = adminAreaForPath(location.pathname);
+  const access = useAdminAreaAccess(!!area);
+
+  if (authLoading || (area && user && access.isPending)) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -169,29 +161,17 @@ export function ProtectedRoute({
     return <Navigate to={ROUTES.TROCAR_SENHA} replace />;
   }
 
-  if (masterOnly && !isMaster && !isSenior) {
-    return <Navigate to={ROUTES.AGENDA} replace />;
+  if ((requireAdminArea || area) && (!area || access.isError || !access.data?.includes(area))) {
+    return <section role="alert" className="mx-auto max-w-lg px-6 py-16 text-center">
+      <h1 className="text-2xl font-bold">Acesso negado</h1>
+      <p className="mt-2 text-muted-foreground">Sua conta não tem acesso a esta área.</p>
+      <a className="mt-4 inline-block text-primary underline" href={ROUTES.AGENDA}>Voltar à agenda</a>
+    </section>;
   }
-
-  if (requiredPermission && !hasPermission(requiredPermission)) {
-    return <Navigate to={ROUTES.AGENDA} replace />;
-  }
-
-  const currentPath = location.pathname.replace(/\/+$/, "").toLowerCase();
-  const hideConfiguration = isSenior && [
-    ROUTES.ADMIN_CONFIGURACOES, ROUTES.ADMIN_WHATSAPP_TEMPLATES, ROUTES.ADMIN_PLANOS_ANUNCIO, ROUTES.ADMIN_COLLABORATORS,
-  ].some((path) => path.toLowerCase() === currentPath);
-  if (hideConfiguration) {
-    return <AppShell showSidebar maxWidth="xl"><SeniorReadOnlyNotice /></AppShell>;
-  }
-  const showNotice = isSenior && (masterOnly || requiredPermission === "events.read" || seniorView !== undefined || [
-    ROUTES.ADMIN_ANUNCIOS, ROUTES.MARKETING_DISPATCH,
-  ].some((path) => path.toLowerCase() === currentPath));
-  if (showNotice && (masterOnly || requiredPermission === "events.read")) {
-    return <AppShell showSidebar maxWidth="xl"><SeniorReadOnlyNotice /><Outlet /></AppShell>;
-  }
-  return <>{showNotice && <SeniorReadOnlyNotice />}{isSenior && seniorView !== undefined ? seniorView : children}</>;
+  return <>{children}</>;
 }
+
+const DivulgadorRequestsPanel = lazy(() => import("@/components/admin/DivulgadorRequestsPanel").then((module) => ({ default: module.DivulgadorRequestsPanel })));
 
 export const AppRoutes = () => (
   <SubmissionProvider>
@@ -203,7 +183,7 @@ export const AppRoutes = () => (
         <Route path={ROUTES.EXPLORAR} element={<Explorar />} />
         <Route path={ROUTES.EVENTO_IMPRIMIR} element={<PrintEvent />} />
         <Route path={ROUTES.MARKETING_UNSUBSCRIBE} element={<MarketingUnsubscribe />} />
-        <Route path={ROUTES.MARKETING_DISPATCH} element={<AppShell showSidebar={true} maxWidth="xl"><ProtectedRoute><MarketingDispatch /></ProtectedRoute></AppShell>} />
+
 
         {/* Cadastro de divulgadores e formulários públicos sem conta */}
         <Route path={ROUTES.CADASTRO} element={<CadastroPromotor />} />
@@ -228,7 +208,6 @@ export const AppRoutes = () => (
           <Route path={ROUTES.MEUS_EVENTOS} element={<ProtectedRoute><MeusEventos /></ProtectedRoute>} />
           <Route path={ROUTES.EVENTO_ENVIADO} element={<ProtectedRoute><EventoEnviado /></ProtectedRoute>} />
           <Route path={ROUTES.DIVULGADOR_STATUS} element={<ProtectedRoute><StatusDivulgador /></ProtectedRoute>} />
-          <Route path={ROUTES.FINANCEIRO_CONCILIACAO_CREDITOS} element={<ProtectedRoute seniorView={<ContaCorrente finance readOnly />}><ContaCorrente finance /></ProtectedRoute>} />
           <Route path="/divulgador/:userId" element={<PublicProfile />} />
         </Route>
 
@@ -244,9 +223,13 @@ export const AppRoutes = () => (
           <Route path={ROUTES.ANUNCIO_DETALHE} element={<AnuncioDetalhe />} />
         </Route>
 
-        {/* Admin Pages - Full sidebar integration */}
-        <Route element={<ProtectedRoute requiredPermission="events.read"><AppShell showSidebar={true} maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
-          <Route path={ROUTES.ADMIN_EVENTS} element={<AdminEvents />} />
+        {/* Áreas administrativas: negar por padrão se uma rota nova não for classificada. */}
+        <Route element={<ProtectedRoute requireAdminArea><AppShell showSidebar maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
+          <Route path={ROUTES.ADMIN_EVENTS} element={<div className="space-y-6"><AdminEvents /><DivulgadorRequestsPanel /></div>} />
+          <Route path={ROUTES.MARKETING_DISPATCH} element={<MarketingDispatch />} />
+          <Route path={ROUTES.ADMIN_ANUNCIOS} element={<AdminAds />} />
+          <Route path={ROUTES.COMERCIAL_DIVULGADORES} element={<ComercialDivulgadores />} />
+          <Route path={ROUTES.FINANCEIRO_CONCILIACAO_CREDITOS} element={<ContaCorrente finance />} />
           <Route path={ROUTES.ADMIN_COLLABORATORS} element={<AdminCollaborators />} />
           <Route path={ROUTES.ADMIN_NEWSLETTER} element={<AdminNewsletter />} />
           <Route path={ROUTES.ADMIN_ARTISTS} element={<AdminArtists />} />
@@ -261,9 +244,6 @@ export const AppRoutes = () => (
           <Route path={ROUTES.ADMIN_PLANOS_ANUNCIO} element={<AdminAdPlans />} />
         </Route>
 
-        <Route path={ROUTES.ADMIN_ANUNCIOS} element={<AppShell showSidebar maxWidth="xl"><ProtectedRoute><AdminAds /></ProtectedRoute></AppShell>} />
-        <Route path={ROUTES.COMERCIAL_DIVULGADORES} element={<ProtectedRoute><AppShell showSidebar maxWidth="xl"><ComercialDivulgadores /></AppShell></ProtectedRoute>} />
-
         {/* Promotor area — guarded by user_type=divulgador (admins/masters incluídos) */}
         <Route element={<PromotorRoute><AppShell maxWidth="lg"><Outlet /></AppShell></PromotorRoute>}>
           <Route path={ROUTES.PROMOTOR_HOME} element={<Navigate to={ROUTES.PROMOTOR_ESTABELECIMENTOS} replace />} />
@@ -274,16 +254,16 @@ export const AppRoutes = () => (
         </Route>
 
 
-        {/* Gestão e auditoria aplicam suas próprias verificações de acesso. */}
-        <Route element={<ProtectedRoute><AppShell showSidebar maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
+        {/* Gestão e auditoria exigem acesso de governança antes de montar as telas. */}
+        <Route element={<ProtectedRoute requireAdminArea><AppShell showSidebar maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
           <Route path={ROUTES.ADMIN_USERS} element={<AdminUsers />} />
           <Route path={ROUTES.MASTER_USUARIOS} element={<Navigate to={ROUTES.ADMIN_USERS} replace />} />
           <Route path={ROUTES.MASTER_LOGS} element={<Navigate to={ROUTES.ADMIN_AUDIT} replace />} />
           <Route path={ROUTES.ADMIN_AUDIT} element={<AdminAuditLogs />} />
         </Route>
 
-        {/* Painéis estratégicos: Master edita, Sênior consulta. */}
-        <Route element={<ProtectedRoute masterOnly><AppShell showSidebar={true} maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
+        {/* Painéis estratégicos de Master e Sênior. */}
+        <Route element={<ProtectedRoute><AppShell showSidebar maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
           <Route path={ROUTES.MASTER_DASHBOARD} element={<AdminMaster />} />
           <Route path={ROUTES.RANKING} element={<Ranking />} />
         </Route>
@@ -303,7 +283,7 @@ export const AppRoutes = () => (
         <Route path="/master" element={<Navigate to={ROUTES.MASTER_DASHBOARD} replace />} />
         <Route path="/admin/master" element={<Navigate to={ROUTES.MASTER_DASHBOARD} replace />} />
         <Route path="/admin" element={<Navigate to={ROUTES.ADMIN_EVENTS} replace />} />
-        <Route path="/carrossel" element={<Carrossel />} />
+        <Route path={ROUTES.CARROSSEL} element={<ProtectedRoute><Carrossel /></ProtectedRoute>} />
         <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>

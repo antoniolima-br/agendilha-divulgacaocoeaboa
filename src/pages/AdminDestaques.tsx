@@ -43,12 +43,12 @@ function toCents(valor: string): number | null {
 
 export default function AdminDestaques() {
   const { user } = useAuth();
-  const { isAdmin, isSenior, loading: permsLoading } = useAppPermissions();
+  const { hasArea, loading: permsLoading } = useAppPermissions();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [pacotes, setPacotes] = useState<Pacote[]>([]);
 
-  const canManage = isAdmin; // Administrador ou Master
+  const canManage = hasArea("comercial");
 
   useEffect(() => {
     if (!canManage) return;
@@ -159,16 +159,6 @@ export default function AdminDestaques() {
   }
 
   if (permsLoading) return <LoadingState message="Verificando seu acesso…" fullPage />;
-  if (isSenior) return (
-    <PageContainer>
-      <div className="space-y-6">
-        <h1 className="text-2xl sm:text-3xl font-black tracking-tight inline-flex items-center gap-2">
-          <Sparkles className="h-6 w-6 text-primary" /> Rolês em destaque
-        </h1>
-        <HighlightedEventsPanel />
-      </div>
-    </PageContainer>
-  );
   if (!canManage) return <Navigate to="/" replace />;
 
   return (

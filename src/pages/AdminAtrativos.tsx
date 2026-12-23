@@ -40,11 +40,9 @@ import {
 
 export default function AdminAtrativos() {
   const { user, loading: authLoading } = useAuth();
-  const { isAdmin, isMaster, isSenior, isCollaborator, hasPermission, loading: permsLoading } = useAppPermissions();
-  const canManage = isAdmin || isMaster || isCollaborator || hasPermission("events.update");
-  const canEdit = isAdmin || isMaster || hasPermission("events.update");
-  const canDelete = isAdmin || isMaster || hasPermission("events.delete");
-  const { data: rows = [], isLoading: loading } = useAllAtrativos(canManage || isSenior);
+  const { hasArea, loading: permsLoading } = useAppPermissions();
+  const canManage = hasArea("curadoria");
+  const { data: rows = [], isLoading: loading } = useAllAtrativos(canManage);
   const upsert = useUpsertAtrativo();
   const remove_ = useDeleteAtrativo();
 
@@ -145,7 +143,9 @@ export default function AdminAtrativos() {
   }
 
   if (authLoading || permsLoading) return <LoadingState fullPage message="Verificando permissões..." />;
-  if (!user || (!canManage && !isCollaborator && !isSenior)) return <Navigate to="/" replace />;
+  if (!user || !canManage) return <Navigate to="/" replace />;
+  const canEdit = canManage;
+  const canDelete = canManage;
 
   return (
     <PageContainer maxWidth="5xl">
@@ -158,10 +158,10 @@ export default function AdminAtrativos() {
               <Sparkles className="h-4 w-4 text-primary" />
               <span className="text-sm font-bold">{rows.length}</span>
             </div>
-            {!isSenior && <Button size="sm" className="gap-2" onClick={() => setShowNew((v) => !v)}>
+            <Button size="sm" className="gap-2" onClick={() => setShowNew((v) => !v)}>
               <Plus className="h-4 w-4" />
               Novo
-            </Button>}
+            </Button>
           </div>
         }
       />
@@ -336,17 +336,10 @@ export default function AdminAtrativos() {
                                 </Button>
                               )}
                               
-                              {(isAdmin || isMaster) ? (
-                                <Button size="sm" variant="outline" onClick={() => toggleApprove(a)}>
-                                  <ShieldCheck className="h-4 w-4 mr-1" />
-                                  {a.is_approved ? "Reverter aprovação" : "Aprovar"}
-                                </Button>
-                              ) : (
-                                <Button size="sm" variant="outline" disabled className="cursor-not-allowed opacity-50">
-                                  <ShieldCheck className="h-4 w-4 mr-1" />
-                                  {a.is_approved ? "Aprovado" : "Pendente"}
-                                </Button>
-                              )}
+                              <Button size="sm" variant="outline" onClick={() => toggleApprove(a)}>
+                                <ShieldCheck className="h-4 w-4 mr-1" />
+                                {a.is_approved ? "Reverter aprovação" : "Aprovar"}
+                              </Button>
                               
                               {canDelete ? (
                                 <AlertDialog>

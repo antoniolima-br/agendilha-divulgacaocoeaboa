@@ -10,7 +10,7 @@ vi.mock('@/contexts/AuthContext', () => ({
 }));
 
 vi.mock('@/hooks/useAppPermissions', () => ({
-  useAppPermissions: () => ({ isAdmin: true, loading: false })
+  useAppPermissions: () => ({ hasArea: (area: string) => area === 'comercial', loading: false })
 }));
 
 vi.mock('@/integrations/supabase/client', () => ({

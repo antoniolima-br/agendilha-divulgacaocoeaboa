@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Navigate } from "react-router-dom";
-import { DivulgadorRequestsPanel } from "@/components/admin/DivulgadorRequestsPanel";
 import { KnownLocationsManager } from "@/components/events-admin/KnownLocationsManager";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { SectionHeader } from "@/components/ui/SectionHeader";
@@ -11,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useDivulgadorManagementAccess } from "@/hooks/useAppPermissions";
+import { useAppPermissions, useDivulgadorManagementAccess } from "@/hooks/useAppPermissions";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
@@ -25,6 +24,8 @@ const titles: Record<Action, string> = { edit: "Editar divulgador", suspend: "Su
 
 export default function ComercialDivulgadores() {
   const { user } = useAuth();
+  const { hasArea } = useAppPermissions();
+  const canManageAccounts = hasArea("governanca");
   const access = useDivulgadorManagementAccess();
   const client = useQueryClient();
   const [input, setInput] = useState("");
@@ -72,9 +73,8 @@ export default function ComercialDivulgadores() {
 
   return (
     <PageContainer className="space-y-6" maxWidth="5xl">
-      <SectionHeader title="Gestão de Divulgadores" subtitle="Comercial · Analise os pedidos, gerencie os cadastros e acompanhe os planos." />
+      <SectionHeader title="Gestão de Divulgadores" subtitle="Comercial · Acompanhe os cadastros e os planos de divulgação." />
       <div className="flex justify-end"><KnownLocationsManager /></div>
-      <DivulgadorRequestsPanel key={user?.id} />
       <section className="space-y-4 rounded-2xl border p-4 sm:p-5">
         <h2 className="font-bold">Divulgadores cadastrados</h2>
         <p className="text-sm text-muted-foreground">Destaque indica que há um destaque vigente em um rolê ou anúncio. Sem destaque vigente, o cadastro aparece como Gratuito.</p>
@@ -95,9 +95,11 @@ export default function ComercialDivulgadores() {
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={() => open(promoter, "edit")}>Editar</Button>
-                <Button size="sm" variant="outline" disabled={["suspensa", "bloqueada"].includes(promoter.account_status ?? "")} onClick={() => open(promoter, "suspend")}>Suspender</Button>
-                <Button size="sm" variant="ghost" className="text-destructive" onClick={() => open(promoter, "remove")}>Remover acesso</Button>
+                <Button size="sm" variant="outline" onClick={() => open(promoter, "edit")}>Editar cadastro</Button>
+                {canManageAccounts && <>
+                  <Button size="sm" variant="outline" disabled={["suspensa", "bloqueada"].includes(promoter.account_status ?? "")} onClick={() => open(promoter, "suspend")}>Suspender</Button>
+                  <Button size="sm" variant="ghost" className="text-destructive" onClick={() => open(promoter, "remove")}>Remover acesso</Button>
+                </>}
               </div>
             </li>
           ))}</ul>

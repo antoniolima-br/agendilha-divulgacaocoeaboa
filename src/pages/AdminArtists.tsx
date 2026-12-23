@@ -26,13 +26,15 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useAppPermissions } from "@/hooks/useAppPermissions";
 
 export default function AdminArtists() {
-  const { user, isAdmin, loading: authLoading } = useAuth();
-  const { isSenior } = useAppPermissions();
+  const { user, loading: authLoading } = useAuth();
+  const { hasArea, loading: permissionsLoading } = useAppPermissions();
+  const canCurate = hasArea("curadoria");
   const queryClient = useQueryClient();
   const [revokingId, setRevokingId] = useState<string | null>(null);
 
   const { data: artists, isLoading, error } = useQuery({
-    queryKey: ["admin-artists"],
+    queryKey: ["admin-artists", user?.id],
+    enabled: !!user && canCurate,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("artist_profiles")
@@ -57,8 +59,8 @@ export default function AdminArtists() {
     },
   });
 
-  if (authLoading) return <LoadingState fullPage message="Verificando acesso..." />;
-  if (!user || (!isAdmin && !isSenior)) return <Navigate to="/" replace />;
+  if (authLoading || permissionsLoading) return <LoadingState fullPage message="Verificando acesso..." />;
+  if (!user || !canCurate) return <Navigate to="/" replace />;
 
   return (
     <div className="space-y-8 max-w-5xl mx-auto">

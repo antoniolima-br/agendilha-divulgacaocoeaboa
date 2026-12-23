@@ -64,12 +64,9 @@ export default function AdminEvents() {
 
 function AdminEventsInner() {
   const { user, loading: authLoading } = useAuth();
-  const { hasPermission, isSenior, loading: permsLoading } = useAppPermissions();
+  const { hasPermission, loading: permsLoading } = useAppPermissions();
   const canRead = hasPermission('events.read');
-  const blockedForSenior = () => {
-    if (isSenior) toast.info("Seu perfil permite visualizar, mas não alterar configurações do sistema.");
-    return isSenior;
-  };
+  const blockedForSenior = () => !hasPermission('events.update');
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
