@@ -13,6 +13,7 @@ export const ROUTES = {
   EVENTO_DETAIL: "/evento/:slug",
   EVENTO_IMPRIMIR: "/evento/:slug/imprimir",
   ESTABELECIMENTO_DETAIL: "/lugar/:id",
+  ADMIN_HOME: "/admin/painel",
   ADMIN_EVENTS: "/admin/events",
   ADMIN_USERS: "/admin/users",
   COMERCIAL_DIVULGADORES: "/comercial/divulgadores",

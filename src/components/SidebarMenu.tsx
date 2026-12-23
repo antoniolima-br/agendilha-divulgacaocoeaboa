@@ -58,6 +58,7 @@ export function SidebarMenu({ onClose }: Props) {
   const areas = areaAccess.isError ? [] : areaAccess.data ?? [];
   const filterItemsByRoleAndRoute = (items: SidebarItem[]) => items.filter(item => {
     if (!routeExists(item.path)) return false;
+    if (item.path === ROUTES.ADMIN_HOME) return !!user && areas.length > 0;
     const area = adminAreaForPath(item.path);
     if (area) return !!user && areas.includes(area);
     if (item.id === "promoter_wallet") return !!user && isDivulgador;

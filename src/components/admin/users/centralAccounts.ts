@@ -41,9 +41,14 @@ export function accountProfile(account: Account) {
 export function accountSubprofile(account: Account) {
   return account.system_roles.map((role) => subprofiles[role]).find(Boolean) ?? "";
 }
+export function isPendingRegistration(account: Account) {
+  return !account.is_admin && !account.is_master && !account.system_roles.includes("senior") &&
+    (account.access_state === "pending" || (account.access_state === "active" && account.pending_request));
+}
 export function inAccountTab(account: Account, tab: AccountTab) {
   return tab === "all" || (tab === "vip" && account.vip) || (tab === "administrators" && account.is_admin) ||
-    (tab === "promoters" && accountProfile(account) === "Divulgador") || (tab === "registered" && accountProfile(account) === "Cadastrado");
+    (tab === "promoters" && accountProfile(account) === "Divulgador") ||
+    (tab === "registered" && (accountProfile(account) === "Cadastrado" || isPendingRegistration(account)));
 }
 export function normalizeAccountSearch(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -71,6 +76,8 @@ const activityLabels: Record<string, string> = {
   account_assign_role: "Perfil alterado", account_suspend: "Conta suspensa", account_deactivate: "Conta desativada",
   account_reactivate: "Conta reativada", account_vip_add: "VIP adicionado", account_vip_remove: "VIP removido",
   account_export: "Dados exportados", account_status_changed: "Status alterado", account_profile_changed: "Perfil atualizado",
+  account_auth_access_changed: "Acesso da conta alterado", registration_status_changed: "Status do cadastro alterado",
+  permission_insert: "Permissão adicionada", permission_update: "Permissão alterada", permission_delete: "Permissão removida",
   divulgador_approved: "Solicitação de Divulgador aprovada", divulgador_rejected: "Solicitação de Divulgador recusada",
   last_sign_in: "Último acesso registrado",
 };

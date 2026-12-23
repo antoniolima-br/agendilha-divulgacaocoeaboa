@@ -8,17 +8,21 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { formatPhoneDisplay } from "@/lib/whatsapp";
 import { useAuth } from "@/contexts/AuthContext";
+import { useAdminAreaAccess } from "@/hooks/useAdminAreaAccess";
 
 /** Fila de pedidos para análise da equipe responsável pelos divulgadores. */
 export function DivulgadorRequestsPanel() {
   const { user } = useAuth();
+  const access = useAdminAreaAccess();
+  const canApprove = !access.isError && access.data?.includes("curadoria") === true;
+  const canReject = canApprove && access.data?.includes("governanca") === true;
   const qc = useQueryClient();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["divulgador-requests", "pendente", user?.id],
-    enabled: !!user,
+    enabled: !!user && canApprove,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("divulgador_requests")
@@ -31,12 +35,13 @@ export function DivulgadorRequestsPanel() {
   });
 
   const decidir = async (id: string, status: "aprovado" | "recusado") => {
+    if (busy || !canApprove || (status === "recusado" && !canReject) || !data?.some((item) => item.id === id && item.user_id !== user?.id)) return;
     setBusy(id);
     try {
       const { error } = await supabase.rpc("decide_divulgador_request", {
         p_request: id,
         p_status: status,
-        p_notes: notes[id]?.trim() || undefined,
+        p_notes: canReject ? notes[id]?.trim() || undefined : undefined,
       });
       if (error) {
         toast.error(error.message || "Não deu pra registrar a decisão. Tenta de novo.");
@@ -52,7 +57,8 @@ export function DivulgadorRequestsPanel() {
     }
   };
 
-  const items = data ?? [];
+  if (!canApprove) return null;
+  const items = (data ?? []).filter((item) => item.user_id !== user?.id);
 
   return (
     <section className="rounded-2xl border border-border p-4 sm:p-5 space-y-4" data-testid="divulgador-requests-panel">
@@ -84,30 +90,30 @@ export function DivulgadorRequestsPanel() {
                 )}
               </div>
               {r.motivo && <p className="text-sm text-foreground/75">{r.motivo}</p>}
-              <Textarea
+              {canReject && <Textarea
                 rows={2}
                 placeholder="Observação (opcional) — aparece pra pessoa se recusar."
                 value={notes[r.id] ?? ""}
                 onChange={(e) => setNotes((n) => ({ ...n, [r.id]: e.target.value }))}
-              />
+              />}
               <div className="flex gap-2">
                 <Button
                   size="sm"
                   className="rounded-full"
-                  disabled={busy === r.id}
+                  disabled={busy !== null}
                   onClick={() => decidir(r.id, "aprovado")}
                 >
                   <Check className="h-4 w-4 mr-1" /> Liberar
                 </Button>
-                <Button
+                {canReject && <Button
                   size="sm"
                   variant="outline"
                   className="rounded-full"
-                  disabled={busy === r.id}
+                  disabled={busy !== null}
                   onClick={() => decidir(r.id, "recusado")}
                 >
                   <X className="h-4 w-4 mr-1" /> Recusar
-                </Button>
+                </Button>}
               </div>
             </li>
           ))}

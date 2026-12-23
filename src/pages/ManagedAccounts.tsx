@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { Download, Search, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
@@ -11,7 +11,7 @@ import { getErrorMessage } from "@/lib/error-handler";
 import { ROUTES } from "@/routes/config";
 import { CreateUserDialog } from "@/components/admin/users/CreateUserDialog";
 import { AccountActionDialog, AccountHistoryDialog } from "@/components/admin/users/CentralAccountDialogs";
-import { accountName, accountProfile, accountStatuses, accountSubprofile, accountTabs, bulkLabels, canBulkChange, canChangeAccount, formatAccountDate, inAccountTab, normalizeAccountSearch, type Account, type AccountAction, type AccountTab, type BulkAction } from "@/components/admin/users/centralAccounts";
+import { accountName, accountProfile, accountStatuses, accountSubprofile, accountTabs, bulkLabels, canBulkChange, canChangeAccount, formatAccountDate, inAccountTab, isPendingRegistration, normalizeAccountSearch, type Account, type AccountAction, type AccountTab, type BulkAction } from "@/components/admin/users/centralAccounts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -47,7 +47,10 @@ export default function ManagedAccounts() {
       return data as unknown as Account[];
     },
   });
-  const [tab, setTab] = useState<AccountTab>("all");
+  const [params, setParams] = useSearchParams();
+  const requestedTab = params.get("tab");
+  const tab: AccountTab = requestedTab && Object.prototype.hasOwnProperty.call(accountTabs, requestedTab) ? requestedTab as AccountTab : "all";
+  const pendingOnly = tab === "registered" && params.get("pending") === "1";
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState({ status: "", profile: "", subprofile: "", source: "" });
   const [page, setPage] = useState(0);
@@ -59,7 +62,7 @@ export default function ManagedAccounts() {
   const all = accounts.data ?? [];
   const query = normalizeAccountSearch(search);
   const phoneQuery = /^[\d\s()+.-]+$/.test(query) ? query.replace(/\D/g, "") : "";
-  const filtered = all.filter((a) => inAccountTab(a, tab) &&
+  const filtered = all.filter((a) => inAccountTab(a, tab) && (!pendingOnly || isPendingRegistration(a)) &&
     (!filters.status || (a.access_state === "archived" ? "inactive" : a.access_state) === filters.status) &&
     (!filters.profile || accountProfile(a) === filters.profile) && (!filters.subprofile || accountSubprofile(a) === filters.subprofile) &&
     (!filters.source || a.source === filters.source) && (
@@ -109,7 +112,8 @@ export default function ManagedAccounts() {
   }
 
   if (authLoading || (user && (access.isPending || (allowed && accounts.isPending)))) return <LoadingState fullPage message="Verificando acesso…" />;
-  if (!user || (!allowed && !access.isError)) return <Navigate to="/" replace />;
+  if (!user) return <Navigate to="/" replace />;
+  if (!allowed && !access.isError) return <PageContainer><section role="alert"><SectionHeader title="Acesso negado" subtitle="Sua conta não tem acesso à Central de Usuários." /></section></PageContainer>;
   if (access.isError || accounts.isError || !accounts.data) return <PageContainer><SectionHeader title="Central de Usuários" subtitle="Não foi possível carregar a central." /><Button variant="outline" onClick={() => { void (access.isError ? access.refetch() : accounts.refetch()); }}>Tentar novamente</Button></PageContainer>;
 
   return <PageContainer className="space-y-6" maxWidth="7xl">
@@ -118,7 +122,8 @@ export default function ManagedAccounts() {
     </div>} />
     {curator && !leadership && <p className="rounded-lg border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">Para aprovar cadastros, selecione as contas na tabela e clique em Aprovar.</p>}
     <section className="space-y-4 rounded-xl border bg-card p-4" aria-label="Filtros da Central de Usuários">
-      <Tabs value={tab} onValueChange={(value) => { setTab(value as AccountTab); resetPage(); }}>
+      {pendingOnly && <div className="flex items-center gap-3"><Badge variant="secondary">Cadastros pendentes</Badge><Button variant="ghost" size="sm" onClick={() => { setParams({ tab: "registered" }); resetPage(); }}>Mostrar todos os cadastrados</Button></div>}
+      <Tabs value={tab} onValueChange={(value) => { setParams(value === "all" ? {} : { tab: value }); resetPage(); }}>
         <TabsList aria-label="Categorias de usuários" className="h-auto flex-wrap justify-start">
           {Object.entries(accountTabs).map(([key, label]) => <TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}
         </TabsList>

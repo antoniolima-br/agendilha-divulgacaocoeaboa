@@ -26,6 +26,7 @@ import NotFound from "./pages/NotFound";
 const Auth = lazy(() => import("./pages/Auth"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const AdminUsers = lazy(() => import("./pages/ManagedAccounts"));
+const AdminHome = lazy(() => import("./pages/AdminHome"));
 const AdminReports = lazy(() => import("./pages/AdminReports"));
 const AdminEvents = lazy(() => import("./pages/AdminEvents"));
 const AgendaCultural = lazy(() => import("./pages/AgendaCultural"));
@@ -223,6 +224,10 @@ export const AppRoutes = () => (
           <Route path={ROUTES.ANUNCIO_DETALHE} element={<AnuncioDetalhe />} />
         </Route>
 
+        <Route element={<ProtectedRoute><AppShell showSidebar maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
+          <Route path={ROUTES.ADMIN_HOME} element={<AdminHome />} />
+        </Route>
+
         {/* Áreas administrativas: negar por padrão se uma rota nova não for classificada. */}
         <Route element={<ProtectedRoute requireAdminArea><AppShell showSidebar maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
           <Route path={ROUTES.ADMIN_EVENTS} element={<div className="space-y-6"><AdminEvents /><DivulgadorRequestsPanel /></div>} />
@@ -254,7 +259,7 @@ export const AppRoutes = () => (
         </Route>
 
 
-        {/* Gestão e auditoria exigem acesso de governança antes de montar as telas. */}
+        {/* A Central exige acesso a usuários; a auditoria e os atalhos Master exigem governança. */}
         <Route element={<ProtectedRoute requireAdminArea><AppShell showSidebar maxWidth="xl"><Outlet /></AppShell></ProtectedRoute>}>
           <Route path={ROUTES.ADMIN_USERS} element={<AdminUsers />} />
           <Route path={ROUTES.MASTER_USUARIOS} element={<Navigate to={ROUTES.ADMIN_USERS} replace />} />
@@ -282,7 +287,7 @@ export const AppRoutes = () => (
         {/* Defensive: bare /master and /admin should land on a real page */}
         <Route path="/master" element={<Navigate to={ROUTES.MASTER_DASHBOARD} replace />} />
         <Route path="/admin/master" element={<Navigate to={ROUTES.MASTER_DASHBOARD} replace />} />
-        <Route path="/admin" element={<Navigate to={ROUTES.ADMIN_EVENTS} replace />} />
+        <Route path="/admin" element={<Navigate to={ROUTES.ADMIN_HOME} replace />} />
         <Route path={ROUTES.CARROSSEL} element={<ProtectedRoute><Carrossel /></ProtectedRoute>} />
         <Route path="*" element={<NotFound />} />
         </Routes>

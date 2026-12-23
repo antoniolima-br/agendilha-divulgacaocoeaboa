@@ -251,6 +251,7 @@ export const sidebarConfig: SidebarSection[] = [
     title: "Administração",
     roles: ["admin", "master"],
     items: [
+      { id: "admin_home", label: "Painel inicial", path: ROUTES.ADMIN_HOME, icon: LayoutDashboard, roles: ["admin", "master"] },
       { id: "central_usuarios", label: "Central de Usuários", path: ROUTES.ADMIN_USERS, icon: Users, roles: ["admin", "master"] },
       { id: "audit_logs", label: "Logs de Auditoria", path: ROUTES.ADMIN_AUDIT, icon: History, roles: ["master"] },
       { id: "configuracoes_admin", label: "Configurações técnicas", path: ROUTES.ADMIN_CONFIGURACOES, icon: Settings2, roles: ["master"] }
