@@ -1,5 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
-import { LogOut, User as UserIcon, Settings, Crown, KeyRound, ListChecks } from "lucide-react";
+import { LogOut, User as UserIcon, Users, Settings, Crown, KeyRound, ListChecks } from "lucide-react";
+import { useAdminAreaAccess } from "@/hooks/useAdminAreaAccess";
+import { ROUTES } from "@/routes/config";
  import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUserBadge } from "@/hooks/useUserBadge";
@@ -24,6 +26,9 @@ interface Props {
   const { user, signOut } = useAuth();
   const { name, initials, status, loaded } = useUserBadge();
   const roleLabel = useAccountRoleLabel();
+  const access = useAdminAreaAccess();
+  const areas = access.isError ? [] : access.data ?? [];
+  const canDeleteUsers = areas.includes("usuarios") && areas.includes("governanca") && !areas.includes("tecnica");
   const navigate = useNavigate();
 
    const { pathname } = window.location;
@@ -135,6 +140,14 @@ interface Props {
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {canDeleteUsers && (
+          <DropdownMenuItem asChild className="rounded-xl cursor-pointer">
+            <Link to={ROUTES.ADMIN_USERS} onClick={onNavigate}>
+              <Users className="h-4 w-4 mr-2" />
+              Gerenciar usuários
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem asChild className="rounded-xl cursor-pointer">
           <Link to="/perfil">
             <UserIcon className="h-4 w-4 mr-2" />

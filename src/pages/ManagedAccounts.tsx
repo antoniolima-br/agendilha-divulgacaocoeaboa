@@ -12,6 +12,8 @@ import { ROUTES } from "@/routes/config";
 import { CreateUserDialog } from "@/components/admin/users/CreateUserDialog";
 import { AccountActionDialog, AccountHistoryDialog } from "@/components/admin/users/CentralAccountDialogs";
 import { RejectRegistrationDialog } from "@/components/admin/users/RejectRegistrationDialog";
+import { DeleteAccountDialog } from "@/components/admin/users/DeleteAccountDialog";
+import { callEdge } from "@/lib/edge";
 import { accountName, accountProfile, accountStatuses, accountSubprofile, accountTabs, bulkLabels, canBulkChange, canChangeAccount, canRejectRegistration, formatAccountDate, inAccountTab, isPendingRegistration, normalizeAccountSearch, type Account, type AccountAction, type AccountTab, type BulkAction } from "@/components/admin/users/centralAccounts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +38,7 @@ export default function ManagedAccounts() {
   const allowed = !access.isError && (access.data?.includes("usuarios") ?? false);
   const leadership = allowed && (access.data?.includes("governanca") ?? false);
   const master = leadership && (access.data?.includes("tecnica") ?? false);
+  const senior = leadership && !master;
   const curator = allowed && (access.data?.includes("curadoria") ?? false);
   const actorId = user?.id ?? "";
   const qc = useQueryClient();
@@ -59,6 +62,7 @@ export default function ManagedAccounts() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [action, setAction] = useState<{ account: Account; kind: AccountAction } | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [bulk, setBulk] = useState<BulkAction | null>(null);
   const [busy, setBusy] = useState(false);
   const all = accounts.data ?? [];
@@ -88,6 +92,27 @@ export default function ManagedAccounts() {
     await qc.invalidateQueries({ queryKey: ["rbac-central-history", actorId] });
     await accounts.refetch();
   };
+
+  // Preserve the existing protections on Master and other Senior accounts.
+  const canDelete = (a: Account) => senior && a.id !== actorId && !a.is_master &&
+    !a.system_roles.some((role) => ["master", "master_admin", "senior"].includes(role));
+  const deleteTarget = all.find((a) => a.id === deleteId && canDelete(a));
+
+  async function deleteAccount() {
+    if (busy || !deleteTarget) return;
+    const id = deleteTarget.id;
+    setBusy(true);
+    try {
+      const result = await callEdge<{ deleted?: boolean }>("delete-user", { user_id: id, action: "delete", confirmed: true });
+      if (result?.deleted !== true) throw new Error("A exclusão não foi confirmada pelo servidor.");
+      setDeleteId(null);
+      setSelected((ids) => ids.filter((value) => value !== id));
+      qc.setQueryData<Account[]>(["rbac-managed-users", actorId], (list) => list?.filter((a) => a.id !== id));
+      toast.success("Usuário excluído.");
+      await Promise.all([reload(), qc.invalidateQueries({ queryKey: ["divulgador-requests"] }), qc.invalidateQueries({ queryKey: ["commercial-promoters"] })]);
+    } catch (error) { toast.error(getErrorMessage(error, "Não foi possível excluir o usuário.")); }
+    finally { setBusy(false); }
+  }
 
   async function runBulk(kind: BulkAction) {
     const targets = picked.filter((a) => allowedBulk(a, kind));
@@ -173,6 +198,7 @@ export default function ManagedAccounts() {
           <TableCell><Badge variant={a.access_state === "active" ? "default" : "outline"}>{accountStatuses[a.access_state]}</Badge></TableCell><TableCell>{a.vip ? <Badge variant="secondary">VIP</Badge> : "—"}</TableCell><TableCell className="whitespace-nowrap">{a.source}</TableCell><TableCell className="whitespace-nowrap">{formatAccountDate(a.created_at)}</TableCell><TableCell className="whitespace-nowrap">{formatAccountDate(a.last_sign_in_at)}</TableCell>
           <TableCell><div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => setDetailId(a.id)}>Abrir ficha</Button>
+            {canDelete(a) && <Button size="sm" variant="destructive" disabled={busy} onClick={() => setDeleteId(a.id)}>Excluir usuário</Button>}
             {tab === "registered" && canRejectRegistration(a, actorId, leadership || curator) && <Button size="sm" variant="outline" disabled={busy} onClick={() => setRejectId(a.id)}>Recusar</Button>}
           </div></TableCell>
         </TableRow>)}</TableBody>
@@ -182,6 +208,7 @@ export default function ManagedAccounts() {
     {detail && !action && <AccountHistoryDialog account={detail} actorId={actorId} leadership={leadership} canManage={leadership && canChangeAccount(detail, actorId, master)} lastMaster={lastMaster(detail)} onAction={(kind) => setAction({ account: detail, kind })} onClose={() => setDetailId(null)} />}
     {action && leadership && <AccountActionDialog account={action.account} kind={action.kind} master={master} onClose={() => setAction(null)} onSaved={reload} />}
     {rejectionTarget && <RejectRegistrationDialog key={rejectionTarget.id} name={accountName(rejectionTarget)} busy={busy} onClose={() => setRejectId(null)} onConfirm={(reason) => void rejectRegistration(rejectionTarget, reason)} />}
+    {deleteTarget && <DeleteAccountDialog key={deleteTarget.id} account={deleteTarget} busy={busy} onClose={() => setDeleteId(null)} onConfirm={() => void deleteAccount()} />}
     <Dialog open={!!bulk} onOpenChange={(open) => { if (!open && !busy) setBulk(null); }}>
       {bulk && <DialogContent><DialogHeader><DialogTitle>{bulkLabels[bulk]} em massa</DialogTitle><DialogDescription>{picked.filter((a) => allowedBulk(a, bulk)).length} de {picked.length} conta(s) selecionada(s) serão alteradas. As demais não são elegíveis para esta ação.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setBulk(null)}>Cancelar</Button><Button disabled={busy || !picked.some((a) => allowedBulk(a, bulk))} onClick={() => void runBulk(bulk)}>{busy ? "Registrando…" : "Confirmar"}</Button></DialogFooter></DialogContent>}
     </Dialog>

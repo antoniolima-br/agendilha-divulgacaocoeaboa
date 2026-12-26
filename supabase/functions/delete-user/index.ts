@@ -28,6 +28,22 @@ Deno.serve(async (req) => {
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
+    if (body.action !== undefined) {
+      if (body.action !== "delete" || body.confirmed !== true) {
+        return json({ error: "Confirme a exclusão do usuário." }, 400);
+      }
+      const { error } = await admin.rpc("rbac_delete_user", {
+        p_actor: user.id,
+        p_target: body.user_id,
+      });
+      if (error) {
+        const status = ({ "42501": 403, P0002: 404, "23514": 409 } as Record<string, number>)[error.code];
+        if (status) return json({ error: error.message }, status);
+        console.error("account deletion failed", error.code);
+        return json({ error: "Não foi possível excluir o usuário. Nenhuma alteração foi concluída." }, 500);
+      }
+      return json({ ok: true, deleted: true });
+    }
     const { error } = await admin.rpc("manage_senior_users", {
       p_actor: user.id,
       p_action: "deactivate",

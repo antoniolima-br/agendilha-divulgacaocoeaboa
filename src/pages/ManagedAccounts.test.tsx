@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account } from "@/components/admin/users/centralAccounts";
 import ManagedAccounts from "./ManagedAccounts";
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), areas: [] as string[] }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), edge: vi.fn(), areas: [] as string[] }));
+vi.mock("@/lib/edge", () => ({ callEdge: mocks.edge }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: mocks.rpc } }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "actor" }, loading: false }) }));
 vi.mock("@/hooks/useAdminAreaAccess", () => ({ useAdminAreaAccess: () => ({ data: mocks.areas }) }));
@@ -38,6 +39,49 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+describe("Exclusão na Central de Usuários", () => {
+  const target = { ...pending, email: "teste@example.com", phone: "21987654321" };
+  const senior = { ...own, id: "other-senior", responsible_name: "Outra conta sênior", system_roles: ["senior"] };
+
+  beforeEach(() => { mocks.edge.mockReset(); });
+
+  it("encontra pelo celular, pede confirmação com nome e e-mail e só então chama a exclusão", async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: [target, own], error: null });
+    mocks.edge.mockResolvedValue({ deleted: true });
+    mocks.rpc.mockResolvedValueOnce({ data: [own], error: null });
+    renderAccounts(["curadoria", "usuarios", "governanca"]);
+    await screen.findByRole("row", { name: /cadastro de teste/i });
+    fireEvent.change(screen.getByRole("textbox", { name: "Buscar" }), { target: { value: "(21) 98765-4321" } });
+    expect(screen.queryByRole("row", { name: /conta da sessão/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Excluir usuário" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Excluir usuário" });
+    expect(within(dialog).getByText("Cadastro de teste")).toBeInTheDocument();
+    expect(within(dialog).getByText("teste@example.com")).toBeInTheDocument();
+    expect(within(dialog).getByText(/irreversível/i)).toBeInTheDocument();
+    expect(mocks.edge).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(mocks.edge).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Excluir usuário" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Excluir usuário" }));
+    expect(mocks.edge).toHaveBeenCalledWith("delete-user", { user_id: "target", action: "delete", confirmed: true });
+    await waitFor(() => expect(screen.queryByRole("row", { name: /cadastro de teste/i })).not.toBeInTheDocument());
+  });
+
+  it.each([
+    ["Curadoria", ["curadoria", "usuarios"], false],
+    ["Master", ["curadoria", "usuarios", "governanca", "tecnica"], false],
+    ["Sênior", ["curadoria", "usuarios", "governanca"], true],
+  ] as const)("limita o botão para %s sem expor contas protegidas", async (_, areas, allowed) => {
+    mocks.rpc.mockResolvedValueOnce({ data: [target, own, senior], error: null });
+    renderAccounts([...areas]);
+    const row = await screen.findByRole("row", { name: /cadastro de teste/i });
+    expect(!!within(row).queryByRole("button", { name: "Excluir usuário" })).toBe(allowed);
+    for (const name of [/conta da sessão/i, /outra conta sênior/i]) {
+      expect(within(screen.getByRole("row", { name })).queryByRole("button", { name: "Excluir usuário" })).not.toBeInTheDocument();
+    }
+  });
+});
 
 describe("Decisões cadastrais na Central de Usuários", () => {
   it("mostra um novo Divulgador pendente na aba Cadastrados", async () => {

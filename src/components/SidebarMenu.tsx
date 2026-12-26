@@ -119,6 +119,11 @@ export function SidebarMenu({ onClose }: Props) {
               )}
             </div>
           </div>
+          {user && isSenior && areas.includes("usuarios") && (
+            <Button asChild size="sm" variant="outline" className="w-full justify-start">
+              <Link to={ROUTES.ADMIN_USERS} onClick={onClose}>Gerenciar usuários</Link>
+            </Button>
+          )}
         </div>
       </div>
 
