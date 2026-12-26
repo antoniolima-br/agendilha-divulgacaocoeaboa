@@ -113,7 +113,7 @@ const FLYER_LAYOUTS = [
 export function AIFlyerGenerator({ initialData, onFlyerGenerated }: AIFlyerGeneratorProps) {
   const flyerRef = useRef<HTMLDivElement>(null);
   const [data, setData] = useState<FlyerData>(initialData);
-  const [format, setFormat] = useState<FlyerFormat>("feed");
+  const [format, setFormat] = useState<FlyerFormat>("story");
   const [isGenerating, setIsGenerating] = useState(false);
   const [template, setTemplate] = useState<string>(initialData.category || "musica");
   const [layout, setLayout] = useState("center");

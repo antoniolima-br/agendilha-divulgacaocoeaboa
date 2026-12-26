@@ -98,11 +98,7 @@ export const DiscoveryEventCard = memo(({
           className
         )}
       >
-         <div className={cn(
-           "relative aspect-[4/5] w-full overflow-hidden rounded-[1.5rem] shadow-card bg-muted ring-1 ring-foreground/[0.04]",
-           isHorizontal && "aspect-[16/9]",
-          isCompact && "aspect-square h-[220px] xs:h-[240px]"
-         )}>
+         <div className="relative aspect-[9/16] w-full overflow-hidden rounded-[1.5rem] shadow-card bg-neutral-900 ring-1 ring-foreground/[0.04]">
           <AnimatePresence>
             {!isLoaded && (
               <motion.div
@@ -126,8 +122,8 @@ export const DiscoveryEventCard = memo(({
                 setIsLoaded(true);
               }}
               className={cn(
-               "h-full w-full object-cover transition-all duration-[1200ms] ease-out group-hover:scale-[1.06]",
-                !isLoaded ? "opacity-0 scale-105 blur-sm" : "opacity-100 scale-100 blur-0"
+               "h-full w-full object-contain transition-opacity duration-500",
+                !isLoaded ? "opacity-0" : "opacity-100"
               )}
             />
            <div className="absolute inset-0 bg-gradient-to-t from-foreground/90 from-[12%] via-foreground/30 via-[45%] to-transparent to-[78%] pointer-events-none" />

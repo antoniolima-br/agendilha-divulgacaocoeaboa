@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
-import { handleError } from "@/lib/error-handler";
+import { eventPublishError } from "@/lib/eventPublishError";
+import { prepareEventFlyer } from "@/lib/prepareEventFlyer";
 import { logger } from "@/lib/logger";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
@@ -422,7 +423,13 @@ export default function SubmissionForm() {
   const onSubmit = async (values: FormData) => {
     setSubmitting(true);
     const submissionTimer = startFlowMeasure("event-submission", "complete-submission", currentStep);
+    let operation: "upload" | "save" = "save";
     try {
+      if (!user) {
+        toast.error("Sua sessão expirou. Entre de novo para enviar o evento.");
+        submissionTimer.finish({ outcome: "blocked" });
+        return;
+      }
       const clean = (v?: string | null) => {
         if (v == null) return null;
         const s = String(v).trim();
@@ -433,37 +440,30 @@ export default function SubmissionForm() {
 
       const eventTitle = values.eventTitle?.trim() || null;
 
-      let imageUrl = values.eventImageUrl;
-      
-      if (eventImage instanceof File) {
-        const fileExt = eventImage.name.split('.').pop();
-        const fileName = `${crypto.randomUUID()}.${fileExt}`;
-        const filePath = `${user?.id}/${fileName}`;
+      const selectedFlyer = eventImage ?? values.eventImageUrl;
+      let imageUrl = typeof selectedFlyer === "string" ? selectedFlyer : undefined;
 
+      if (selectedFlyer instanceof File || (typeof selectedFlyer === "string" && selectedFlyer.startsWith("data:"))) {
+        operation = "upload";
+        const source = selectedFlyer instanceof File ? selectedFlyer : await (await fetch(selectedFlyer)).blob();
+        const flyer = await prepareEventFlyer(source);
+        const filePath = `${user.id}/${crypto.randomUUID()}-${flyer.name}`;
         const { error: uploadError } = await measureFlowOperation(
           "event-submission",
           "flyer-upload",
-          () => supabaseClient.storage.from('event-flyers').upload(filePath, eventImage),
+          () => supabaseClient.storage.from("event-flyers").upload(filePath, flyer, { contentType: flyer.type }),
           currentStep,
         );
-
-        if (uploadError) {
-          handleError(uploadError, { context: "SubmissionForm.uploadFlyer", fallback: "Erro ao subir o flyer." });
-          throw uploadError;
-        }
-
-        const { data: { publicUrl } } = supabaseClient.storage
-          .from('event-flyers')
-          .getPublicUrl(filePath);
-        
-        imageUrl = publicUrl;
+        if (uploadError) throw uploadError;
+        imageUrl = supabaseClient.storage.from("event-flyers").getPublicUrl(filePath).data.publicUrl;
+        operation = "save";
       }
 
       // Fallback: se o usuário não enviou flyer nem escolheu imagem, gera um flyer
       // genérico da marca para o espaço do evento nunca ficar vazio.
       if (!imageUrl) {
         try {
-          const { blob, filePath } = await measureFlowOperation(
+          const { flyer, filePath } = await measureFlowOperation(
             "event-submission",
             "fallback-flyer-generation",
             async () => {
@@ -474,10 +474,10 @@ export default function SubmissionForm() {
                 location: clean(values.locationName),
                 category: clean(values.atrativoCategory) || clean(values.category),
               });
-              const generatedBlob = await (await fetch(dataUrl)).blob();
+              const flyer = await prepareEventFlyer(await (await fetch(dataUrl)).blob());
               return {
-                blob: generatedBlob,
-                filePath: `${user?.id ?? "anon"}/fallback-${crypto.randomUUID()}.jpg`,
+                flyer,
+                filePath: `${user.id}/fallback-${crypto.randomUUID()}-${flyer.name}`,
               };
             },
             currentStep,
@@ -487,7 +487,7 @@ export default function SubmissionForm() {
             "fallback-flyer-upload",
             () => supabaseClient.storage
               .from("event-flyers")
-              .upload(filePath, blob, { contentType: "image/jpeg", upsert: false }),
+              .upload(filePath, flyer, { contentType: flyer.type, upsert: false }),
             currentStep,
           );
           if (!fbErr) {
@@ -557,8 +557,8 @@ export default function SubmissionForm() {
           endereco_resumido: clean(values.perfilEnderecoResumido),
         },
         image_url: imageUrl || null,
-        image_url_story: values.eventImageUrlStory || null,
-        image_url_whatsapp: values.eventImageUrlWhatsapp || null,
+        image_url_story: imageUrl || null,
+        image_url_whatsapp: imageUrl || null,
         fotos: values.fotos || [],
         status: 'pendente',
       };
@@ -681,7 +681,8 @@ export default function SubmissionForm() {
       navigate(`/evento-enviado/${result.id}`, { replace: true });
     } catch (error) {
       submissionTimer.finish({ outcome: "failure", error });
-      handleError(error, { context: "SubmissionForm.onSubmit", fallback: "Não deu pra enviar o evento. Tenta de novo." });
+      logger.error("[SubmissionForm] event submission failed", { operation, error });
+      toast.error(eventPublishError(error, operation));
     } finally {
       setSubmitting(false);
     }

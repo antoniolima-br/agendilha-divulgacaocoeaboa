@@ -23,6 +23,8 @@ import { cn } from "@/lib/utils";
 import { exportSingleEventPdf, exportBulkEventsPdf } from "@/lib/pdfExport";
 import { useAppPermissions } from "@/hooks/useAppPermissions";
 import { handleError } from "@/lib/error-handler";
+import { eventPublishError } from "@/lib/eventPublishError";
+import { prepareEventFlyer } from "@/lib/prepareEventFlyer";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { PageContainer } from "@/components/ui/PageContainer";
@@ -168,31 +170,47 @@ function AdminEventsInner() {
     }
     setReview({ ...review, submitting: true });
 
-    const payload: any =
-      kind === "approved"
-        ? {
-            status: "aprovado",
-            approved_at: new Date().toISOString(),
-            approved_by: user?.id,
-            rejected_at: null,
-            rejected_by: null,
-            admin_notes: reason || null,
-          }
-        : {
-            status: "rejeitado",
-            rejected_at: new Date().toISOString(),
-            rejected_by: user?.id,
-            admin_notes: reason || null,
-          };
-
-    const { error } = await supabase.from("submissions").update(payload).eq("id", sub.id);
-    if (error) {
-      handleError(error, "Erro ao atualizar status");
+    try {
+      if (kind === "approved") {
+        // O banco só permite publicar pelo fluxo de decisão da Curadoria.
+        // A função já está no Lovable Cloud, mas ainda não consta nos tipos locais.
+        const decide = supabase.rpc as unknown as (
+          name: "curation_decide_event",
+          args: { p_id: string; p_action: "approve"; p_note: string | null },
+        ) => PromiseLike<{ data: { status?: string } | null; error: unknown }>;
+        const { data, error } = await decide.call(supabase, "curation_decide_event", {
+          p_id: sub.id,
+          p_action: "approve",
+          p_note: reason.trim() || null,
+        });
+        if (error) throw error;
+        if (data?.status === "expirado_sem_analise") {
+          toast.error("O evento já terminou e não pode mais ser publicado.");
+          setReview(null);
+          fetchAll();
+          return;
+        }
+        if (data?.status !== "publicado") {
+          console.error("[AdminEvents] unexpected publication result", { eventId: sub.id, status: data?.status });
+          throw null;
+        }
+      } else {
+        const { data, error } = await supabase.from("submissions").update({
+          status: "rejeitado",
+          rejected_at: new Date().toISOString(),
+          rejected_by: user?.id,
+          admin_notes: reason || null,
+        }).eq("id", sub.id).select("id").maybeSingle();
+        if (error || !data) throw error ?? null;
+      }
+    } catch (error) {
+      console.error("[AdminEvents] review request failed", { eventId: sub.id, kind, error });
+      toast.error(eventPublishError(error, kind === "approved" ? "publish" : "save"));
       setReview({ ...review, submitting: false });
       return;
     }
 
-    toast.success(kind === "approved" ? "Evento aprovado." : "Evento rejeitado.");
+    toast.success(kind === "approved" ? "Evento aprovado e publicado." : "Evento rejeitado.");
 
     if (kind === "approved") {
       if (!sub.image_url) {
@@ -242,11 +260,11 @@ function AdminEventsInner() {
         location: sub.location,
         category: (sub as any).category ?? null,
       });
-      const blob = await (await fetch(dataUrl)).blob();
-      const filePath = `${user?.id ?? "admin"}/fallback-${sub.id}-${Date.now()}.jpg`;
+      const flyer = await prepareEventFlyer(await (await fetch(dataUrl)).blob());
+      const filePath = `${user?.id ?? "admin"}/fallback-${sub.id}-${Date.now()}-${flyer.name}`;
       const { error: upErr } = await supabase.storage
         .from("event-flyers")
-        .upload(filePath, blob, { contentType: "image/jpeg", upsert: true });
+        .upload(filePath, flyer, { contentType: flyer.type });
       if (upErr) throw upErr;
       const { data: { publicUrl } } = supabase.storage
         .from("event-flyers")
@@ -373,7 +391,7 @@ function AdminEventsInner() {
                                 src={sub.image_url}
                                 alt={sub.event_title}
                                 loading="lazy"
-                                className="h-14 w-14 rounded-lg object-cover ring-1 ring-border shrink-0"
+                                className="block aspect-[9/16] w-14 rounded-lg bg-neutral-900 object-contain ring-1 ring-border shrink-0"
                               />
                               <a
                                 href={sub.image_url}

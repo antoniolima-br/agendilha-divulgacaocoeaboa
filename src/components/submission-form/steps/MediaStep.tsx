@@ -66,9 +66,15 @@ export function MediaStep({ form, imageSource, setImageSource, eventImage, setEv
         <div className="animate-in zoom-in-95 duration-300">
           <FileUpload
             label="Flyer Principal"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             file={eventImage}
-            onFileChange={setEventImage}
+            onFileChange={(file) => {
+              setEventImage(file);
+              // Remover ou trocar a arte não deve reusar a versão anterior do gerador.
+              form.setValue("eventImageUrl", undefined);
+              form.setValue("eventImageUrlStory", undefined);
+              form.setValue("eventImageUrlWhatsapp", undefined);
+            }}
           />
         </div>
       )}
@@ -91,11 +97,13 @@ export function MediaStep({ form, imageSource, setImageSource, eventImage, setEv
                 neighborhood: "", // Derived if possible
                 category: form.watch("category") || "musica"
               }}
-              onFlyerGenerated={(urls) => {
-                setEventImage(urls.feed);
-                form.setValue("eventImageUrl", urls.feed);
-                form.setValue("eventImageUrlStory", urls.story);
-                form.setValue("eventImageUrlWhatsapp", urls.whatsapp);
+              onFlyerGenerated={({ story }) => {
+                // O cadastro e o compartilhamento usam a mesma arte em Stories.
+                // O arquivo é comprimido e enviado ao armazenamento no envio do formulário.
+                setEventImage(story);
+                form.setValue("eventImageUrl", story);
+                form.setValue("eventImageUrlStory", story);
+                form.setValue("eventImageUrlWhatsapp", story);
               }}
             />
           </Suspense>

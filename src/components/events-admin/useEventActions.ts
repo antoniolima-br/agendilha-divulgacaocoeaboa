@@ -6,6 +6,7 @@ import { logger } from "@/lib/logger";
 import type { TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
 import type { EditorialStatus, Submission } from "./types";
 import { missingPublishFields } from "@/lib/publishValidation";
+import { eventPublishError } from "@/lib/eventPublishError";
 import type { PublishBlockInfo } from "./PublishBlockDialog";
 
 type SubmissionUpdate = TablesUpdate<"submissions">;
@@ -105,24 +106,25 @@ export function useEventActions({ userId, submissions, setSubmissions, onCollaps
     const patch = { editorial_status: newStatus, ...extra } as SubmissionUpdate;
     // Optimistic update
     setSubmissions(curr => curr.map(s => s.id === id ? { ...s, ...patch } : s));
-    const { data, error } = await supabase
-      .from("submissions")
-      .update(patch)
-      .eq("id", id)
-      .select("id, editorial_status, scheduled_at, scheduled_channel, published_channels, checklist_publ_canal, checklist_visivel_agenda, checklist_envio_registrado, rejection_reason");
-    if (error || !data || data.length === 0) {
-      const msg = error?.message || "Sem permissão para atualizar este evento (RLS).";
+    try {
+      const { data, error } = await supabase
+        .from("submissions")
+        .update(patch)
+        .eq("id", id)
+        .select("id, editorial_status, scheduled_at, scheduled_channel, published_channels, checklist_publ_canal, checklist_visivel_agenda, checklist_envio_registrado, rejection_reason");
+      if (error || !data?.length) throw error ?? null;
+      const saved = data[0] as Partial<Submission>;
+      setSubmissions(curr => curr.map(s => s.id === id ? { ...s, ...saved } : s));
+    } catch (error) {
       logger.error("[editorial] update failed", { id, newStatus, error });
-      toast.error(msg);
+      toast.error(eventPublishError(error, newStatus === "publicado" ? "publish" : "save"));
       if (prev) setSubmissions(curr => curr.map(s => s.id === id ? prev : s));
       return false;
     }
-    // Sync state with what DB actually persisted (trigger may stamp timestamps)
-    setSubmissions(curr => curr.map(s => s.id === id ? { ...s, ...(data[0] as Partial<Submission>) } : s));
     toast.success(`Etapa atualizada: ${newStatus}`);
     await logAudit(id, `editorial:${newStatus}`, extra.rejection_reason || extra.scheduled_channel || undefined);
     return true;
-  }, [setSubmissions, submissions, logAudit]);
+  }, [setSubmissions, submissions, logAudit, onPublishBlocked]);
 
   const handleLogPublication = useCallback(async (
     id: string, channel: string,
@@ -139,19 +141,21 @@ export function useEventActions({ userId, submissions, setSubmissions, onCollaps
     const prev = sub;
     setSubmissions(curr => curr.map(s => s.id === id ? { ...s, published_channels: channels, editorial_status: "publicado" } : s));
     const publishPatch: SubmissionUpdate = { published_channels: channels, editorial_status: "publicado" };
-    const { data: upData, error: upErr } = await supabase
-      .from("submissions")
-      .update(publishPatch)
-      .eq("id", id)
-      .select("id, published_channels, editorial_status, editorial_published_at");
-    if (upErr || !upData || upData.length === 0) {
-      const msg = upErr?.message || "Sem permissão para publicar este evento (RLS).";
-      logger.error("[publish] update failed", { id, channel, error: upErr });
-      toast.error(msg);
+    try {
+      const { data, error } = await supabase
+        .from("submissions")
+        .update(publishPatch)
+        .eq("id", id)
+        .select("id, published_channels, editorial_status, editorial_published_at");
+      if (error || !data?.length) throw error ?? null;
+      const saved = data[0] as Partial<Submission>;
+      setSubmissions(curr => curr.map(s => s.id === id ? { ...s, ...saved } : s));
+    } catch (error) {
+      logger.error("[publish] update failed", { id, channel, error });
+      toast.error(eventPublishError(error, "publish"));
       if (prev) setSubmissions(curr => curr.map(s => s.id === id ? prev : s));
       return false;
     }
-    setSubmissions(curr => curr.map(s => s.id === id ? { ...s, ...(upData[0] as Partial<Submission>) } : s));
     const logPayload: PublicationLogInsert = {
       event_id: id, channel, responsible_id: userId, published_at: new Date().toISOString(),
     };

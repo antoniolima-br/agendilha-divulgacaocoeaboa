@@ -22,7 +22,7 @@ export function EventImage({ src, alt, category, className, icon: Icon }: EventI
   }, [src]);
 
   return (
-    <div className={cn("relative overflow-hidden bg-muted/20", className)}>
+    <div className={cn("relative overflow-hidden bg-neutral-900", className, "!relative !h-auto aspect-[9/16] max-w-full")}>
       {!isLoaded && (
         <div className="absolute inset-0 z-10 p-2">
           <Skeleton className="h-full w-full rounded-lg" />
@@ -34,8 +34,8 @@ export function EventImage({ src, alt, category, className, icon: Icon }: EventI
         alt={alt}
         key={src || "fallback"}
         className={cn(
-          "h-full w-full object-cover transition-all duration-700",
-          !isLoaded ? "opacity-0 blur-sm scale-105" : "opacity-100 blur-0 scale-100",
+          "absolute inset-0 h-full w-full bg-neutral-900 object-contain transition-opacity duration-500",
+          !isLoaded ? "opacity-0" : "opacity-100",
         )}
         onLoad={() => setIsLoaded(true)}
         onError={(e) => {

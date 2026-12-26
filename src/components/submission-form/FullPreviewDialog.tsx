@@ -58,7 +58,7 @@ export function FullPreviewDialog({ open, onOpenChange, form }: FullPreviewDialo
             <img
               src={values.eventImageUrl}
               alt={title}
-              className="w-full aspect-square object-cover rounded-xl border"
+              className="mx-auto block aspect-[9/16] w-full max-w-xs rounded-xl border bg-neutral-900 object-contain"
             />
           )}
 

@@ -55,7 +55,7 @@ export function DayEventCard({
     >
       <CardContent className="p-0">
         <div className="flex flex-col lg:flex-row min-h-[320px]">
-          <div className="w-full lg:w-72 xl:w-80 h-48 sm:h-64 lg:h-auto shrink-0 relative overflow-hidden group">
+          <div className="mx-auto w-full max-w-64 self-start lg:mx-0 lg:w-64 xl:w-64 shrink-0 relative overflow-hidden group">
             <EventImage
               src={ev.image_url}
               alt={ev.event_title}

@@ -267,13 +267,12 @@ export default function EventDetail() {
         );
       })()}
       {/* Hero */}
-      <div className="relative w-full h-[44vh] min-h-[300px] md:h-[64vh] overflow-hidden">
+      <div className="relative w-full overflow-hidden bg-neutral-900">
         <img
           src={event.image_url || fallbackImage}
           alt={event.event_title}
-          className="w-full h-full object-cover"
+          className="mx-auto block aspect-[9/16] w-full max-w-[min(100%,40vh)] object-contain"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-foreground/90 from-[8%] via-foreground/35 via-[42%] to-transparent to-[78%] pointer-events-none" />
 
         <div className="absolute top-5 left-5">
           <Button

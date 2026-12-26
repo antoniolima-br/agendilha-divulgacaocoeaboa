@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { logger } from "@/lib/logger";
+import { eventPublishError } from "@/lib/eventPublishError";
 import type { TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
 
 type SubmissionInsert = TablesInsert<"submissions">;
@@ -123,7 +124,7 @@ export function SubmissionProvider({ children }: { children: ReactNode }) {
     if (error || !inserted) {
       logger.error("[addSubmission] insert failed", error);
       toast.error("Não deu pra salvar seu evento", {
-        description: error?.message || "Tenta de novo em alguns minutos.",
+        description: eventPublishError(error, "save"),
       });
       return null;
     }
